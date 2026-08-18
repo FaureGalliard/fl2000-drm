@@ -8,16 +8,22 @@ modernized for 6.x by Samuv5, ported to kernel 7.x here.
 map, the meaning of the driver's error messages, and the history of which
 theories were tested and rejected. It will save you from re-deriving it.
 
-## Current status (July 2026)
+## Current status (August 2026)
 
 The display **works end-to-end**: EDID, modeset, PLL, USB streaming and HDMI
 output all function, and GNOME renders the desktop on the external monitor at
 1920x1080.
 
-Last change (`fix: don't hold the IRQ-disabled lock during framebuffer copies`)
-addressed system-wide lag caused by IRQ starvation. **It compiles but has not
-been verified on hardware yet** — confirming that fix is the immediate next
-task. See "Open issues" below.
+The IRQ-starvation fix (`fix: don't hold the IRQ-disabled lock during
+framebuffer copies`) is **verified on hardware**: the 10:45 boot ran the display
+for six minutes with zero amdgpu `Fence fallback timer expired` messages, and
+the desktop-wide lag is gone.
+
+That same field test exposed two further problems: the external display was slow
+on its own, and unplugging the adapter killed the machine outright. Both now have
+fixes in tree (bandwidth/buffer starvation, and an IRQ re-enable inside the URB
+completion handler) which **compile but are not yet verified on hardware**. See
+"Open issues".
 
 ## Environment
 
@@ -56,6 +62,15 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 
 ## Non-obvious invariants — breaking these has caused real crashes
 
+- **A URB completion handler must use `spin_lock_irqsave()`, never
+  `spin_lock_irq()`.** The HCD calls the completion inside its own
+  `local_irq_save()` section; `spin_unlock_irq()` re-enables interrupts there
+  and lets the host controller ISR re-enter mid-giveback → hard lockup with an
+  empty journal. This killed the laptop on every unplug.
+- **`fl2000_stream_work()` never returns on its own.** It is an endless loop
+  parked in `down_interruptible(&work_sem)`, fed only by URB completions, so
+  anything that waits for it (`drain_workqueue()`) hangs unless the semaphore is
+  posted by hand after clearing `enabled`.
 - **Never do heavy work while holding `stream->list_lock`.** It is taken with
   `spin_lock_irq()`, so multi-MB copies/conversions under it disable interrupts
   for milliseconds and starve the whole system (amdgpu logs `Fence fallback
@@ -79,15 +94,17 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 
 ## Open issues
 
-1. **Verify the IRQ-starvation fix on hardware** (highest priority). Success
-   looks like: no system-wide lag while the display is active, and
-   `dmesg | grep -i fence` no longer filling with amdgpu fence fallback
-   messages.
+1. **Verify the unplug and slowness fixes on hardware** (highest priority).
+   Success looks like: the display is smooth at 1080p60, the log says
+   `Mode configured` with RGB565 selected, and unplugging the adapter leaves the
+   machine alive with `Unbinding FL2000 master` followed by further kernel
+   messages (previously the journal simply ended there).
 2. **Frame pacing.** `drm_crtc_handle_vblank()` is called from every URB
    completion, so vblank runs at the USB transfer rate rather than the mode's
    60 Hz, and the stream free-runs at maximum USB rate instead of pacing to the
-   refresh rate. This is a candidate cause if lag or flicker persists after (1).
-   Not yet touched — measure before rewriting the timing.
+   refresh rate. Still untouched — the buffer reserve in `fl2000_stream_work()`
+   only stops the resend loop from starving real frames, it does not pace them.
+   Revisit only if smoothness is still wrong after (1); measure first.
 3. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
    costs ~500 ms of timeouts before the direct path runs, and it is kept because
    other board wirings may need it).

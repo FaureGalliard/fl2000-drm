@@ -41,13 +41,23 @@ static const u32 fl2000_pixel_formats[] = {
 /* Maximum acceptable ppm error */
 #define FL2000_PPM_ERR_MAX 500
 
-/* Assume bulk transfers can use only 80% of USB bandwidth */
-#define FL2000_BULK_BW_PERCENT 80
+/* Share of the raw line rate a bulk stream can actually sustain. This is not
+ * the theoretical 8b/10b figure: after USB3 protocol overhead and this
+ * device's own limits, ~60% is what the link really delivers. The number
+ * decides bytes-per-pixel, and overestimating it is not benign - picking
+ * RGB888 for a mode the link cannot carry does not degrade gracefully, the
+ * stream simply falls behind and the monitor looks slow
+ */
+#define FL2000_BULK_BW_PERCENT 60
 
-#define FL2000_BULK_BW_HIGH_SPEED	(480000000ull * 100 / FL2000_BULK_BW_PERCENT / 8)
-#define FL2000_BULK_BW_SUPER_SPEED	(5000000000ull * 100 / FL2000_BULK_BW_PERCENT / 8)
-#define FL2000_BULK_BW_SUPER_SPEED_PLUS (10000000000ull * 100 / FL2000_BULK_BW_PERCENT / 8)
+/* NOTE: multiply by the percentage, do not divide by it - the original
+ * '* 100 / PERCENT' inflated every budget by 1/0.8 instead of shrinking it
+ */
+#define FL2000_BULK_BW_HIGH_SPEED	(480000000ull * FL2000_BULK_BW_PERCENT / 100 / 8)
+#define FL2000_BULK_BW_SUPER_SPEED	(5000000000ull * FL2000_BULK_BW_PERCENT / 100 / 8)
+#define FL2000_BULK_BW_SUPER_SPEED_PLUS (10000000000ull * FL2000_BULK_BW_PERCENT / 100 / 8)
 
+/* @pixclock: pixel clock in kHz, as carried by drm_display_mode.clock */
 static unsigned int fl2000_get_bytes_pix(enum usb_device_speed speed, unsigned int pixclock)
 {
 	unsigned int bytes_pix;
@@ -68,8 +78,11 @@ static unsigned int fl2000_get_bytes_pix(enum usb_device_speed speed, unsigned i
 		return 0;
 	}
 
-	/* Maximum bytes per pixel with maximum bandwidth */
-	bytes_pix = max_bw / pixclock;
+	/* Maximum bytes per pixel with maximum bandwidth. max_bw is bytes/s and
+	 * pixclock is kHz, so scale - comparing the two directly (as before)
+	 * overstated the budget by 1000x and made this check meaningless
+	 */
+	bytes_pix = max_bw / (pixclock * 1000);
 	switch (bytes_pix) {
 	case 0: /* Not enough */
 	case 1: /* RGB 332 not supported*/
@@ -380,6 +393,9 @@ static void fl2000_output_mode_set(struct drm_encoder *encoder, struct drm_displ
 
 	dev_info(drm->dev, "Mode requested:  " DRM_MODE_FMT, DRM_MODE_ARG(mode));
 	dev_info(drm->dev, "Mode configured: " DRM_MODE_FMT, DRM_MODE_ARG(adjusted_mode));
+	dev_info(drm->dev, "Pixel format: %s (%u bytes/pixel), %u MB/s on the wire",
+		 bytes_pix == 2 ? "RGB565" : "RGB888", bytes_pix,
+		 adjusted_mode->clock / 1000 * bytes_pix);
 
 	/* Prepare timing configuration */
 	timings.hactive = adjusted_mode->hdisplay;

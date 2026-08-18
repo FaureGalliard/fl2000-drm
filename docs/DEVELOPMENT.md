@@ -83,6 +83,36 @@ found. All are fixed.
 | Kernel Oops in `component_bind_all()` on rebind | Destroying/re-creating the component per bind cycle leaves dangling pointers in the aggregate match data |
 | `failed to create dumb buffer: Cannot allocate memory` | GEM DMA (CMA) helpers require ~8.3 MB physically contiguous for 1080p; impossible on x86 without CMA. Switched to GEM SHMEM |
 | Desktop-wide lag, amdgpu `Fence fallback timer expired` | Multi-MB `memcpy`/pixel conversion executed while holding `list_lock`, which disables interrupts. The resend copy runs continuously even on a static desktop |
+| Machine dies on unplug, nothing in the journal | `fl2000_stream_data_completion()` used `spin_lock_irq()`/`spin_unlock_irq()`. A URB completion runs inside the HCD's own `local_irq_save()` section, so the unlock re-enabled interrupts and let the xHCI ISR re-enter mid-giveback. Fixed with `spin_lock_irqsave()`. A hard lockup like this leaves **no** log: the journal simply stops at the last line written before the unplug |
+| (Same unplug, second latent hang) | `fl2000_stream_work()` is an endless loop sleeping in `down_interruptible(&work_sem)`; only a URB completion posts that semaphore. Once the last URB is reaped nothing wakes it, so `drain_workqueue()` in `fl2000_stream_disable()` waits forever. Fixed by posting the semaphore in `disable()` and re-checking `enabled` after the `down()` |
+| External display slow/choppy while the rest of the system is fine | Two independent causes, both in bandwidth accounting and buffer supply — see "Bandwidth budget" below |
+
+## Bandwidth budget (why RGB565, not RGB888)
+
+`fl2000_get_bytes_pix()` decides bytes per pixel by dividing the link budget by
+the pixel clock. Two bugs made that decision meaningless:
+
+1. **Unit mismatch.** `drm_display_mode.clock` is in **kHz**, but the function
+   compared it against a budget in **bytes per second** — overstating the
+   budget by 1000x, so the answer was always "plenty, use 3 bytes".
+2. **Inverted percentage.** `FL2000_BULK_BW_PERCENT` is documented as the share
+   of the link a bulk stream can use, but the macros computed
+   `rate * 100 / PERCENT`, i.e. *divided* by 0.8 instead of multiplying.
+
+The two errors both pushed the same way, so 1080p60 always selected RGB888:
+148.3 MHz x 3 B = **445 MB/s**, which USB 3.0 Gen 1 cannot carry (500 MB/s is
+the raw 8b/10b line rate; real bulk throughput is well under 400 MB/s). The
+stream could never keep up, and that is what "the monitor works but is slow"
+looks like.
+
+With the units fixed and the share set to a realistic 60% (375 MB/s), 1080p60
+selects **RGB565**: 148.3 MHz x 2 B = 297 MB/s, comfortably inside the link.
+The FL2000 supports this natively (`pxclk.vga565_mode`) and the converter
+(`fl2000_xrgb888_to_rgb565_line`) was already there.
+
+If a future test shows the link sustaining more, raise `FL2000_BULK_BW_PERCENT`
+— but note the failure mode is not graceful degradation: overcommitting the
+link does not lower the frame rate cleanly, it just makes the display lag.
 
 ## Rejected theories
 

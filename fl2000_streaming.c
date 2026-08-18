@@ -156,9 +156,18 @@ static void fl2000_stream_data_completion(struct urb *urb)
 	struct fl2000_stream *stream = urb->context;
 
 	if (stream) {
-		spin_lock_irq(&stream->list_lock);
+		unsigned long flags;
+
+		/* This runs from the HCD's URB giveback, which calls us inside its
+		 * own local_irq_save() section. spin_unlock_irq() would
+		 * unconditionally RE-ENABLE interrupts there, letting the host
+		 * controller ISR re-enter while its state is half-updated ->
+		 * hard lockup with no console output. Always use the saving
+		 * variants in a completion handler
+		 */
+		spin_lock_irqsave(&stream->list_lock, flags);
 		list_move_tail(&cur_sb->list, &stream->render_list);
-		spin_unlock_irq(&stream->list_lock);
+		spin_unlock_irqrestore(&stream->list_lock, flags);
 
 		drm_crtc_handle_vblank(stream->crtc);
 
@@ -189,6 +198,13 @@ static void fl2000_stream_work(struct work_struct *work)
 			return;
 		}
 
+		/* fl2000_stream_disable() clears 'enabled' and then posts the
+		 * semaphore purely to wake us: leave without submitting anything,
+		 * otherwise a fresh URB is queued into a device that is going away
+		 */
+		if (!stream->enabled)
+			return;
+
 		spin_lock_irq(&stream->list_lock);
 
 		if (!list_empty(&stream->transmit_list)) {
@@ -197,13 +213,22 @@ static void fl2000_stream_work(struct work_struct *work)
 						  list);
 			list_move_tail(&cur_sb->list, &stream->wait_list);
 			spin_unlock_irq(&stream->list_lock);
-		} else if (!list_empty(&stream->render_list)) {
+		} else if (!list_empty(&stream->render_list) &&
+			   !list_is_singular(&stream->render_list)) {
 			/* No new frame: resend the latest one. Take a free buffer and
 			 * copy the last frame into it. The copy is several MB and MUST
 			 * run with interrupts enabled, so cur_sb is taken off all lists
 			 * (owned) for the duration and re-inserted afterwards. Holding
 			 * list_lock (which disables IRQs) across the memcpy starves the
-			 * whole system, e.g. amdgpu IRQs -> fence fallback timers
+			 * whole system, e.g. amdgpu IRQs -> fence fallback timers.
+			 *
+			 * Never consume the LAST free buffer here:
+			 * fl2000_stream_compress() silently drops a frame when
+			 * render_list is empty, so an unthrottled resend loop starves
+			 * the compositor's real updates and the display looks slow.
+			 * The reserve costs at most one skipped resend - whenever
+			 * render_list is down to one buffer the other three are in
+			 * flight, so a completion is guaranteed to refill it
 			 */
 			cur_sb = list_first_entry(&stream->render_list, struct fl2000_stream_buf,
 						  list);
@@ -375,6 +400,14 @@ void fl2000_stream_disable(struct fl2000_stream *stream)
 	struct fl2000_stream_buf *cur_sb;
 
 	stream->enabled = false;
+
+	/* The work item is an endless loop that sleeps in down_interruptible().
+	 * Only a URB completion posts that semaphore, so once the last URB has
+	 * been reaped nothing wakes it again and drain_workqueue() below waits
+	 * forever - a hard hang on disconnect. Post it once by hand: the worker
+	 * re-checks 'enabled' right after the down() and returns
+	 */
+	up(&stream->work_sem);
 
 	drain_workqueue(stream->work_queue);
 
