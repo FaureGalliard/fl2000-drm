@@ -86,6 +86,8 @@ found. All are fixed.
 | Machine dies on unplug, nothing in the journal | `fl2000_stream_data_completion()` used `spin_lock_irq()`/`spin_unlock_irq()`. A URB completion runs inside the HCD's own `local_irq_save()` section, so the unlock re-enabled interrupts and let the xHCI ISR re-enter mid-giveback. Fixed with `spin_lock_irqsave()`. A hard lockup like this leaves **no** log: the journal simply stops at the last line written before the unplug |
 | (Same unplug, second latent hang) | `fl2000_stream_work()` is an endless loop sleeping in `down_interruptible(&work_sem)`; only a URB completion posts that semaphore. Once the last URB is reaped nothing wakes it, so `drain_workqueue()` in `fl2000_stream_disable()` waits forever. Fixed by posting the semaphore in `disable()` and re-checking `enabled` after the `down()` |
 | External display slow/choppy while the rest of the system is fine | Two independent causes, both in bandwidth accounting and buffer supply — see "Bandwidth budget" below |
+| Monitor blanks/flickers, cursor appears late or not at all, `flip_done timed out` | vblank was signalled from the URB completion handler, so the CRTC's refresh followed the USB transfer rate instead of the mode. See "Where vblank comes from" below |
+| 122 s hung task on `usb_hub_wq` after unplug (machine survives) | Same root cause: `drm_atomic_helper_shutdown()` waited for a vblank that could not arrive once the device was gone, and it did so while `component_master_del()` held the **global component mutex** — blocking the USB hub's own `component_del()` |
 
 ## Bandwidth budget (why RGB565, not RGB888)
 
@@ -113,6 +115,49 @@ The FL2000 supports this natively (`pxclk.vga565_mode`) and the converter
 If a future test shows the link sustaining more, raise `FL2000_BULK_BW_PERCENT`
 — but note the failure mode is not graceful degradation: overcommitting the
 link does not lower the frame rate cleanly, it just makes the display lag.
+
+## Where vblank comes from
+
+The FL2000 has **no vblank interrupt**. It is fed by bulk URBs and has no back
+channel that reports "a frame was scanned out". The driver originally called
+`drm_crtc_handle_vblank()` from `fl2000_stream_data_completion()`, which is
+wrong in two separate ways:
+
+1. It ties the CRTC's refresh to the **USB transfer rate**. The compositor
+   paces itself to whatever the link delivers rather than to the mode's 60 Hz,
+   so damage arrives late and unevenly — the cursor lags or never shows up on
+   the external screen.
+2. It stops the instant the device stops completing URBs. On unplug that left
+   `drm_atomic_helper_shutdown()` waiting for a vblank that could never come:
+   `vblank wait timed out`, then two 10 s `flip_done timed out`. All of it
+   **while holding the global component mutex**, which blocked the USB hub's
+   own `component_del()` and produced a 122 s hung task on `usb_hub_wq`.
+
+It is now a free-running `hrtimer` at the mode's real refresh rate
+(`htotal * vtotal / clock`, so blanking is included), started in
+`fl2000_display_enable()` and cancelled in `fl2000_display_disable()` before
+the stream is torn down. The compositor gets an honest 60 Hz clock and teardown
+never waits on hardware that is already gone.
+
+**Teardown order matters:** `drm_crtc_vblank_off()` first (releases waiters),
+then `hrtimer_cancel()`, then `fl2000_stream_disable()`. Stopping the clock
+before releasing the waiters reintroduces the stall.
+
+## The semaphore is the pipeline depth
+
+`stream->work_sem` counts how many URBs `fl2000_stream_work()` is allowed to
+have in flight. `fl2000_stream_enable()` posts `FL2000_SB_MIN` tokens and
+**only URB completions replenish it**. Therefore:
+
+> Any path that consumes a token without submitting a URB shrinks the pipeline
+> by one permanently. Once it reaches zero, no completion can ever arrive, so
+> no token is ever posted again — the stream dies silently, the monitor loses
+> its feed and starts to blank and flicker.
+
+A "reserve one free buffer for new frames" heuristic was tried here and had
+exactly that failure mode; it was reverted. The right way to stop
+`fl2000_stream_compress()` dropping frames is a bigger buffer pool
+(`FL2000_SB_NUM`), not a path that declines to submit.
 
 ## Rejected theories
 

@@ -21,6 +21,8 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-mapping.h>
 #include <linux/time.h>
+#include <linux/hrtimer.h>
+#include <linux/math64.h>
 #include <linux/device.h>
 
 #include <linux/iosys-map.h>

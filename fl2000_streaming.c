@@ -13,13 +13,13 @@
 
 #include "fl2000.h"
 
-/* Triple buffering:
- *  - one buffer for HDMI rendering
- *  - one buffer for USB transmission
- *  - one buffer for DRM/KMS data copy
+/* FL2000_SB_MIN URBs are kept in flight; the remaining buffers are the pool
+ * fl2000_stream_compress() draws from. That pool needs real slack: compress()
+ * silently DROPS the frame when it finds render_list empty, and with a single
+ * spare buffer any burst of damage events loses frames
  */
 #define FL2000_SB_MIN 3
-#define FL2000_SB_NUM (FL2000_SB_MIN + 1)
+#define FL2000_SB_NUM (FL2000_SB_MIN * 2)
 
 #define FL2000_URB_TIMEOUT 100
 
@@ -46,7 +46,37 @@ struct fl2000_stream {
 	struct semaphore work_sem;
 	bool enabled;
 	struct usb_anchor anchor;
+	/* Throughput accounting, see fl2000_stream_report() */
+	atomic_t frames;
+	atomic_t dropped;
+	ktime_t last_report;
 };
+
+/* Every test of this driver costs a reboot, so make the log say what the link
+ * actually achieved instead of leaving it to be inferred from "it feels slow".
+ * 'sent' is URBs completed (real frames plus resends), 'dropped' is frames the
+ * compositor handed us that had no free buffer
+ */
+#define FL2000_REPORT_INTERVAL_MS 5000
+
+static void fl2000_stream_report(struct fl2000_stream *stream)
+{
+	ktime_t now = ktime_get();
+	s64 elapsed_ms = ktime_ms_delta(now, stream->last_report);
+	unsigned int frames, dropped;
+
+	if (elapsed_ms < FL2000_REPORT_INTERVAL_MS)
+		return;
+
+	stream->last_report = now;
+	frames = atomic_xchg(&stream->frames, 0);
+	dropped = atomic_xchg(&stream->dropped, 0);
+
+	dev_info(&stream->usb_dev->dev, "Stream: %u fps, %llu MB/s, %u frames dropped",
+		 (unsigned int)div_u64((u64)frames * 1000, elapsed_ms),
+		 div_u64((u64)frames * stream->buf_size * 1000, (u64)elapsed_ms * 1024 * 1024),
+		 dropped);
+}
 
 static void fl2000_free_sb(struct fl2000_stream_buf *sb)
 {
@@ -169,7 +199,12 @@ static void fl2000_stream_data_completion(struct urb *urb)
 		list_move_tail(&cur_sb->list, &stream->render_list);
 		spin_unlock_irqrestore(&stream->list_lock, flags);
 
-		drm_crtc_handle_vblank(stream->crtc);
+		/* NOTE: vblank is NOT signalled here. Driving it from URB
+		 * completions ties the CRTC's refresh to the USB transfer rate and
+		 * stops it dead when the device goes away - see fl2000_drm.c
+		 */
+
+		atomic_inc(&stream->frames);
 
 		/* Kick transmit workqueue */
 		up(&stream->work_sem);
@@ -207,28 +242,21 @@ static void fl2000_stream_work(struct work_struct *work)
 
 		spin_lock_irq(&stream->list_lock);
 
+		fl2000_stream_report(stream);
+
 		if (!list_empty(&stream->transmit_list)) {
 			/* A freshly rendered frame is ready: just move it in-flight */
 			cur_sb = list_first_entry(&stream->transmit_list, struct fl2000_stream_buf,
 						  list);
 			list_move_tail(&cur_sb->list, &stream->wait_list);
 			spin_unlock_irq(&stream->list_lock);
-		} else if (!list_empty(&stream->render_list) &&
-			   !list_is_singular(&stream->render_list)) {
+		} else if (!list_empty(&stream->render_list)) {
 			/* No new frame: resend the latest one. Take a free buffer and
 			 * copy the last frame into it. The copy is several MB and MUST
 			 * run with interrupts enabled, so cur_sb is taken off all lists
 			 * (owned) for the duration and re-inserted afterwards. Holding
 			 * list_lock (which disables IRQs) across the memcpy starves the
-			 * whole system, e.g. amdgpu IRQs -> fence fallback timers.
-			 *
-			 * Never consume the LAST free buffer here:
-			 * fl2000_stream_compress() silently drops a frame when
-			 * render_list is empty, so an unthrottled resend loop starves
-			 * the compositor's real updates and the display looks slow.
-			 * The reserve costs at most one skipped resend - whenever
-			 * render_list is down to one buffer the other three are in
-			 * flight, so a completion is guaranteed to refill it
+			 * whole system, e.g. amdgpu IRQs -> fence fallback timers
 			 */
 			cur_sb = list_first_entry(&stream->render_list, struct fl2000_stream_buf,
 						  list);
@@ -251,8 +279,17 @@ static void fl2000_stream_work(struct work_struct *work)
 			list_add_tail(&cur_sb->list, &stream->wait_list);
 			spin_unlock_irq(&stream->list_lock);
 		} else {
-			/* No buffer available at all - should not happen */
+			/* No buffer available at all - should not happen. Give the
+			 * token back: work_sem counts the URBs we are allowed to have
+			 * in flight, and it is replenished ONLY by completions. Every
+			 * token consumed without submitting a URB shrinks the pipeline
+			 * by one for good, and once it reaches zero no completion can
+			 * ever arrive again - the stream dies silently, the monitor
+			 * loses its feed and starts to blank and flicker
+			 */
 			spin_unlock_irq(&stream->list_lock);
+			up(&stream->work_sem);
+			usleep_range(1000, 2000);
 			continue;
 		}
 
@@ -315,6 +352,7 @@ void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned in
 	if (list_empty(&stream->render_list)) {
 		/* No free buffer: drop this frame rather than crash */
 		spin_unlock_irq(&stream->list_lock);
+		atomic_inc(&stream->dropped);
 		return;
 	}
 	cur_sb = list_first_entry(&stream->render_list, struct fl2000_stream_buf, list);
@@ -386,6 +424,9 @@ int fl2000_stream_enable(struct fl2000_stream *stream)
 
 	sema_init(&stream->work_sem, 0);
 	stream->enabled = true;
+	stream->last_report = ktime_get();
+	atomic_set(&stream->frames, 0);
+	atomic_set(&stream->dropped, 0);
 	queue_work(stream->work_queue, &stream->work);
 
 	/* Kick transmit workqueue with minimum buffers submitted */

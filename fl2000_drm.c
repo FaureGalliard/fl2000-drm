@@ -104,7 +104,43 @@ struct fl2000_drm_if {
 	struct drm_simple_display_pipe pipe;
 	struct fl2000_stream *stream;
 	struct fl2000_intr *intr;
+	/* Software vblank source, see fl2000_vblank_timer() */
+	struct hrtimer vblank_timer;
+	ktime_t vblank_period;
 };
+
+/* Default until the first mode set: 60 Hz */
+#define FL2000_VBLANK_PERIOD_DEFAULT (NSEC_PER_SEC / 60)
+
+/* The FL2000 gives us no vblank interrupt: the device is fed by bulk URBs and
+ * has no back channel that says "a frame was scanned out". vblank used to be
+ * signalled from the URB completion handler instead, which is wrong twice
+ * over:
+ *
+ *  - it ties the CRTC's refresh to the USB transfer rate, so the compositor
+ *    paces its frames to whatever the link happens to deliver rather than to
+ *    the mode's 60 Hz. Damage arrives late and unevenly - the cursor visibly
+ *    lags or fails to appear on the external screen;
+ *  - it stops the moment the device stops completing URBs. On unplug that
+ *    left drm_atomic_helper_shutdown() waiting for a vblank that could never
+ *    come: 'vblank wait timed out', then two 10 s 'flip_done timed out'. All
+ *    of it while holding the GLOBAL component mutex (component_master_del ->
+ *    master unbind), which blocked the USB hub's own component_del and
+ *    produced a 122 s hung task on usb_hub_wq.
+ *
+ * A free-running hrtimer at the mode's real refresh rate fixes both: the
+ * compositor gets an honest 60 Hz clock, and teardown never waits on the
+ * hardware because the timer keeps ticking until we cancel it.
+ */
+static enum hrtimer_restart fl2000_vblank_timer(struct hrtimer *timer)
+{
+	struct fl2000_drm_if *drm_if = container_of(timer, struct fl2000_drm_if, vblank_timer);
+
+	drm_crtc_handle_vblank(&drm_if->pipe.crtc);
+	hrtimer_forward_now(timer, drm_if->vblank_period);
+
+	return HRTIMER_RESTART;
+}
 
 DEFINE_DRM_GEM_FOPS(fl2000_drm_driver_fops);
 
@@ -292,6 +328,8 @@ static void fl2000_display_enable(struct drm_simple_display_pipe *pipe,
 	fl2000_stream_enable(drm_if->stream);
 
 	drm_crtc_vblank_on(crtc);
+
+	hrtimer_start(&drm_if->vblank_timer, drm_if->vblank_period, HRTIMER_MODE_REL);
 }
 
 static void fl2000_display_disable(struct drm_simple_display_pipe *pipe)
@@ -300,9 +338,15 @@ static void fl2000_display_disable(struct drm_simple_display_pipe *pipe)
 	struct drm_device *drm = pipe->crtc.dev;
 	struct fl2000_drm_if *drm_if = drm->dev_private;
 
-	fl2000_stream_disable(drm_if->stream);
-
+	/* Order matters on the unplug path: release any vblank waiter first, then
+	 * stop the timer, and only then tear the stream down. Stopping the clock
+	 * before the waiters are released is what used to stall the teardown
+	 */
 	drm_crtc_vblank_off(crtc);
+
+	hrtimer_cancel(&drm_if->vblank_timer);
+
+	fl2000_stream_disable(drm_if->stream);
 }
 
 static void fb2000_dirty(struct drm_framebuffer *fb, struct drm_rect *rect)
@@ -427,6 +471,15 @@ static void fl2000_output_mode_set(struct drm_encoder *encoder, struct drm_displ
 
 	fl2000_afe_magic(usb_dev);
 
+	/* Vblank period from the timings we just programmed. Using htotal/vtotal
+	 * rather than drm_mode_vrefresh() keeps the blanking intervals in, so the
+	 * software clock matches what the monitor is really being driven at
+	 */
+	drm_if->vblank_period = div_u64((u64)adjusted_mode->htotal * adjusted_mode->vtotal *
+					NSEC_PER_MSEC, adjusted_mode->clock);
+	dev_info(drm->dev, "Vblank period: %lld us (%d Hz)", div_u64(drm_if->vblank_period, 1000),
+		 drm_mode_vrefresh(adjusted_mode));
+
 	fl2000_stream_mode_set(drm_if->stream, mode->hdisplay * mode->vdisplay, bytes_pix);
 }
 
@@ -447,6 +500,7 @@ static void fl2000_drm_if_release(struct device *dev, void *res)
 	 * the components are still bound
 	 */
 	drm_dev_unplug(drm);
+
 	drm_atomic_helper_shutdown(drm);
 
 	/* Detach bridge component. NOTE: this release function runs with the
@@ -461,6 +515,11 @@ static void fl2000_drm_if_release(struct device *dev, void *res)
 
 	/* Stop interrupts interface */
 	fl2000_intr_destroy(usb_dev);
+
+	/* Belt and braces: fl2000_display_disable() already cancelled it, but the
+	 * shutdown above is skipped entirely if the pipe was never enabled
+	 */
+	hrtimer_cancel(&drm_if->vblank_timer);
 
 	/* Final drm_dev_put() is handled by devm from devm_drm_dev_alloc() when
 	 * the master device goes away
@@ -487,6 +546,10 @@ int fl2000_drm_bind(struct device *master)
 	drm = &drm_if->drm;
 	drm_if->usb_dev = usb_dev;
 	drm->dev_private = drm_if;
+
+	drm_if->vblank_period = FL2000_VBLANK_PERIOD_DEFAULT;
+	hrtimer_setup(&drm_if->vblank_timer, fl2000_vblank_timer, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 
 	ret = drmm_mode_config_init(drm);
 	if (ret) {

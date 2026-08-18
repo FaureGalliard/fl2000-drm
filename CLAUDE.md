@@ -19,11 +19,12 @@ framebuffer copies`) is **verified on hardware**: the 10:45 boot ran the display
 for six minutes with zero amdgpu `Fence fallback timer expired` messages, and
 the desktop-wide lag is gone.
 
-That same field test exposed two further problems: the external display was slow
-on its own, and unplugging the adapter killed the machine outright. Both now have
-fixes in tree (bandwidth/buffer starvation, and an IRQ re-enable inside the URB
-completion handler) which **compile but are not yet verified on hardware**. See
-"Open issues".
+The unplug no longer kills the machine either — the 11:11 boot survived it. What
+that boot did show is a 122 s hung task on `usb_hub_wq` after the unplug, and a
+display that was still slow with a cursor that lagged or never appeared. Both
+turned out to be the **same** root cause: vblank was being driven from URB
+completions. That is now an hrtimer; the change **compiles but is not yet
+verified on hardware**. See "Open issues".
 
 ## Environment
 
@@ -71,6 +72,15 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
   parked in `down_interruptible(&work_sem)`, fed only by URB completions, so
   anything that waits for it (`drain_workqueue()`) hangs unless the semaphore is
   posted by hand after clearing `enabled`.
+- **`stream->work_sem` is the pipeline depth, not a wakeup flag.** It is
+  replenished only by URB completions, so any path that takes a token without
+  submitting a URB shrinks the pipeline for good; at zero the stream dies
+  silently and the monitor blanks and flickers.
+- **vblank must never be driven from URB completions.** The device has no
+  vblank interrupt; a free-running `hrtimer` at the mode's refresh rate is the
+  source. Tying it to URB completions paces the compositor to the USB rate and
+  makes teardown wait for a vblank that cannot arrive — while holding the
+  global component mutex.
 - **Never do heavy work while holding `stream->list_lock`.** It is taken with
   `spin_lock_irq()`, so multi-MB copies/conversions under it disable interrupts
   for milliseconds and starve the whole system (amdgpu logs `Fence fallback
@@ -94,17 +104,16 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 
 ## Open issues
 
-1. **Verify the unplug and slowness fixes on hardware** (highest priority).
-   Success looks like: the display is smooth at 1080p60, the log says
-   `Mode configured` with RGB565 selected, and unplugging the adapter leaves the
-   machine alive with `Unbinding FL2000 master` followed by further kernel
-   messages (previously the journal simply ended there).
-2. **Frame pacing.** `drm_crtc_handle_vblank()` is called from every URB
-   completion, so vblank runs at the USB transfer rate rather than the mode's
-   60 Hz, and the stream free-runs at maximum USB rate instead of pacing to the
-   refresh rate. Still untouched — the buffer reserve in `fl2000_stream_work()`
-   only stops the resend loop from starving real frames, it does not pace them.
-   Revisit only if smoothness is still wrong after (1); measure first.
+1. **Verify the vblank rework on hardware** (highest priority). The unplug no
+   longer kills the machine (confirmed 11:11 boot) but still produced a 122 s
+   hung task on `usb_hub_wq`, and the display was still slow with a laggy
+   cursor. Both had the same root cause, now fixed. Success looks like: a
+   responsive cursor on the external screen, no `flip_done timed out` /
+   `vblank wait timed out`, and an unplug with no hung-task splat.
+2. **Read the new `Stream:` log line before theorising about speed.** The
+   driver now reports achieved fps, MB/s and dropped frames every 5 s. If it is
+   still slow, that line says whether the link is the limit (MB/s far below the
+   296 MB/s the mode needs) or the frame supply is (high `dropped`).
 3. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
    costs ~500 ms of timeouts before the direct path runs, and it is kept because
    other board wirings may need it).
