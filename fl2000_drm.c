@@ -358,8 +358,8 @@ static void fb2000_dirty(struct drm_framebuffer *fb, struct drm_rect *rect)
 	struct iosys_map map[DRM_FORMAT_MAX_PLANES];
 	struct iosys_map data[DRM_FORMAT_MAX_PLANES];
 	ktime_t start;
+	unsigned int map_us;
 
-	UNUSED(rect);
 
 	if (!drm_dev_enter(fb->dev, &idx)) {
 		dev_err(drm->dev, "DRM enter failed!");
@@ -372,17 +372,20 @@ static void fb2000_dirty(struct drm_framebuffer *fb, struct drm_rect *rect)
 	if (ret)
 		goto out_exit;
 
+	map_us = (unsigned int)ktime_us_delta(ktime_get(), start);
+
 	ret = drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE);
 	if (ret)
 		goto out_vunmap;
 
 	fl2000_stream_compress(drm_if->stream, data[0].vaddr, fb->height, fb->width,
-			       fb->pitches[0]);
+			       fb->pitches[0], rect);
 
 	drm_gem_fb_end_cpu_access(fb, DMA_FROM_DEVICE);
 
-	fl2000_stream_note_render(drm_if->stream,
-				  (unsigned int)ktime_us_delta(ktime_get(), start));
+	fl2000_stream_note_render(drm_if->stream, map_us,
+				  (unsigned int)ktime_us_delta(ktime_get(), start) - map_us,
+				  drm_rect_width(rect) * drm_rect_height(rect));
 
 out_vunmap:
 	drm_gem_fb_vunmap(fb, map);

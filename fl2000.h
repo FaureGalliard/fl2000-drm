@@ -160,9 +160,10 @@ void fl2000_stream_destroy(struct usb_device *usb_dev);
 
 /* Streaming interface */
 int fl2000_stream_mode_set(struct fl2000_stream *stream, int pixels, u32 bytes_pix);
-void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int usec);
+void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int map_us,
+			       unsigned int conv_us, unsigned int damage_px);
 void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned int height,
-			    unsigned int width, unsigned int pitch);
+			    unsigned int width, unsigned int pitch, struct drm_rect *rect);
 int fl2000_stream_enable(struct fl2000_stream *stream);
 void fl2000_stream_disable(struct fl2000_stream *stream);
 

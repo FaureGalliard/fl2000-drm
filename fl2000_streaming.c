@@ -50,8 +50,10 @@ struct fl2000_stream {
 	atomic_t frames;
 	atomic_t rendered;
 	atomic_t dropped;
-	atomic_t render_us_total;
-	atomic_t render_us_max;
+	atomic_t map_us_total;
+	atomic_t conv_us_total;
+	atomic_t conv_us_max;
+	atomic_t damage_px_total;
 	ktime_t last_report;
 };
 
@@ -64,9 +66,10 @@ struct fl2000_stream {
  *             number that matches what the eye sees; 'sent' stays at the link
  *             rate even when the same image is being resent forever.
  *  dropped  - new frames discarded because no buffer was free.
- *  convert  - time spent in fb2000_dirty(): vmap plus the whole-frame pixel
- *             conversion. If this is tens of milliseconds it is the reason the
- *             compositor cannot commit faster.
+ *  map      - time in drm_gem_fb_vmap() alone.
+ *  conv     - time converting pixels, and the average damaged area that cost
+ *             covered. The source framebuffer is mapped uncached (~29 MB/s
+ *             measured), so this tracks the damage area, not the frame size.
  */
 #define FL2000_REPORT_INTERVAL_MS 5000
 
@@ -74,7 +77,8 @@ static void fl2000_stream_report(struct fl2000_stream *stream)
 {
 	ktime_t now = ktime_get();
 	s64 elapsed_ms = ktime_ms_delta(now, stream->last_report);
-	unsigned int frames, rendered, dropped, us_total, us_max;
+	unsigned int frames, rendered, dropped;
+	unsigned int map_us, conv_us, conv_max, damage_px;
 
 	if (elapsed_ms < FL2000_REPORT_INTERVAL_MS)
 		return;
@@ -83,29 +87,35 @@ static void fl2000_stream_report(struct fl2000_stream *stream)
 	frames = atomic_xchg(&stream->frames, 0);
 	rendered = atomic_xchg(&stream->rendered, 0);
 	dropped = atomic_xchg(&stream->dropped, 0);
-	us_total = atomic_xchg(&stream->render_us_total, 0);
-	us_max = atomic_xchg(&stream->render_us_max, 0);
+	map_us = atomic_xchg(&stream->map_us_total, 0);
+	conv_us = atomic_xchg(&stream->conv_us_total, 0);
+	conv_max = atomic_xchg(&stream->conv_us_max, 0);
+	damage_px = atomic_xchg(&stream->damage_px_total, 0);
 
 	/* div64_u64, not div_u64: the divisor exceeds 32 bits and div_u64()
 	 * silently truncates it, which is what made this line report 1305 MB/s
 	 * over a 5 Gbps link
 	 */
 	dev_info(&stream->usb_dev->dev,
-		 "Stream: %llu sent/s, %llu rendered/s, %llu MB/s, %u dropped, convert avg %u us max %u us",
+		 "Stream: %llu sent/s, %llu rendered/s, %llu MB/s, %u dropped, map %u us, conv %u us (max %u) over %u px",
 		 div64_u64((u64)frames * 1000, elapsed_ms),
 		 div64_u64((u64)rendered * 1000, elapsed_ms),
 		 div64_u64((u64)frames * stream->buf_size * 1000,
 			   (u64)elapsed_ms * 1024 * 1024),
-		 dropped, rendered ? us_total / rendered : 0, us_max);
+		 dropped, rendered ? map_us / rendered : 0, rendered ? conv_us / rendered : 0,
+		 conv_max, rendered ? damage_px / rendered : 0);
 }
 
-/* Called by fb2000_dirty() with the cost of one full frame conversion */
-void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int usec)
+/* Called by fb2000_dirty() with the cost of one damage update */
+void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int map_us,
+			       unsigned int conv_us, unsigned int damage_px)
 {
 	atomic_inc(&stream->rendered);
-	atomic_add(usec, &stream->render_us_total);
-	if (usec > (unsigned int)atomic_read(&stream->render_us_max))
-		atomic_set(&stream->render_us_max, usec);
+	atomic_add(map_us, &stream->map_us_total);
+	atomic_add(conv_us, &stream->conv_us_total);
+	atomic_add(damage_px, &stream->damage_px_total);
+	if (conv_us > (unsigned int)atomic_read(&stream->conv_us_max))
+		atomic_set(&stream->conv_us_max, conv_us);
 }
 
 static void fl2000_free_sb(struct fl2000_stream_buf *sb)
@@ -350,32 +360,61 @@ static void fl2000_stream_work(struct work_struct *work)
 	}
 }
 
-static void fl2000_xrgb888_to_rgb888_line(u8 *dbuf, u32 *sbuf, u32 pixels)
+/* Both converters index from the START of the line and take an absolute pixel
+ * range: the byte swizzles below ('^ 4' and '^ 2') are relative to the start of
+ * the scanline, so a partial update must keep using absolute coordinates
+ */
+static void fl2000_xrgb888_to_rgb888_line(u8 *dbuf, u32 *sbuf, u32 x_start, u32 x_end)
 {
-	unsigned int xx = 0;
+	unsigned int xx = x_start * 3;
 
-	for (unsigned int x = 0; x < pixels; x++) {
+	for (unsigned int x = x_start; x < x_end; x++) {
 		dbuf[xx++ ^ 4] = (sbuf[x] & 0x000000FF) >> 0;
 		dbuf[xx++ ^ 4] = (sbuf[x] & 0x0000FF00) >> 8;
 		dbuf[xx++ ^ 4] = (sbuf[x] & 0x00FF0000) >> 16;
 	}
 }
 
-static void fl2000_xrgb888_to_rgb565_line(u16 *dbuf, u32 *sbuf, u32 pixels)
+static void fl2000_xrgb888_to_rgb565_line(u16 *dbuf, u32 *sbuf, u32 x_start, u32 x_end)
 {
-	for (unsigned int x = 0; x < pixels; x++) {
+	for (unsigned int x = x_start; x < x_end; x++) {
 		u16 val565 = ((sbuf[x] & 0x00F80000) >> 8) | ((sbuf[x] & 0x0000FC00) >> 5) |
 			     ((sbuf[x] & 0x000000F8) >> 3);
 		dbuf[x ^ 2] = val565;
 	}
 }
 
+/* Convert one damaged region of the source framebuffer into a stream buffer.
+ *
+ * Reading the source is the expensive part by a wide margin: it is mapped
+ * uncached, so a full 1080p frame costs ~286 ms (measured), roughly 29 MB/s -
+ * two orders of magnitude below normal memory. That single fact was the whole
+ * of the "display is slow" problem: at 286 ms per frame the pipeline could
+ * never exceed ~3.5 fps no matter how fast the USB link ran, and every cursor
+ * movement arrived a third of a second late.
+ *
+ * So convert ONLY the damaged rectangle. The buffer is first seeded with the
+ * previous frame - a memcpy between two of our own cached buffers, a couple of
+ * milliseconds - so the pixels outside the damage stay correct.
+ */
 void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned int height,
-			    unsigned int width, unsigned int pitch)
+			    unsigned int width, unsigned int pitch, struct drm_rect *rect)
 {
 	struct fl2000_stream_buf *cur_sb;
+	struct fl2000_stream_buf *last_sb;
 	void *dst;
 	u32 dst_line_len;
+	u32 x_start, x_end, y_start, y_end;
+
+	/* Clamp the damage to the frame; a full-frame rect is the fallback the
+	 * damage helper returns when userspace supplies no damage clips
+	 */
+	x_start = min_t(u32, max_t(int, rect->x1, 0), width);
+	x_end = min_t(u32, max_t(int, rect->x2, 0), width);
+	y_start = min_t(u32, max_t(int, rect->y1, 0), height);
+	y_end = min_t(u32, max_t(int, rect->y2, 0), height);
+	if (x_start >= x_end || y_start >= y_end)
+		return;
 
 	/* Take a free buffer and own it (off all lists) for the conversion */
 	spin_lock_irq(&stream->list_lock);
@@ -387,23 +426,42 @@ void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned in
 	}
 	cur_sb = list_first_entry(&stream->render_list, struct fl2000_stream_buf, list);
 	list_del_init(&cur_sb->list);
+
+	/* Seed from the NEWEST frame we have, checking transmit_list first: a
+	 * frame that is rendered but not yet submitted is more recent than
+	 * anything in flight, and seeding from the older one would silently
+	 * discard its damage
+	 */
+	if (!list_empty(&stream->transmit_list))
+		last_sb = list_last_entry(&stream->transmit_list, struct fl2000_stream_buf, list);
+	else if (!list_empty(&stream->wait_list))
+		last_sb = list_last_entry(&stream->wait_list, struct fl2000_stream_buf, list);
+	else if (!list_empty(&stream->render_list))
+		last_sb = list_last_entry(&stream->render_list, struct fl2000_stream_buf, list);
+	else
+		last_sb = NULL;
 	spin_unlock_irq(&stream->list_lock);
 
-	/* A whole-frame pixel format conversion is several MB of work and MUST
-	 * run with interrupts enabled - holding list_lock (which disables IRQs)
-	 * across it starves the system (e.g. amdgpu IRQs -> fence fallback
-	 * timers, laggy desktop). cur_sb is owned here so no lock is needed
+	/* The conversion is multi-MB of work and MUST run with interrupts
+	 * enabled - holding list_lock (which disables IRQs) across it starves
+	 * the system (e.g. amdgpu IRQs -> fence fallback timers, laggy
+	 * desktop). cur_sb is owned here so no lock is needed
 	 */
-	dst = cur_sb->vaddr;
 	dst_line_len = width * stream->bytes_pix;
 
-	for (unsigned int y = 0; y < height; y++) {
+	if (last_sb && last_sb != cur_sb)
+		memcpy(cur_sb->vaddr, last_sb->vaddr, stream->buf_size);
+
+	dst = cur_sb->vaddr + (size_t)y_start * dst_line_len;
+	src += (size_t)y_start * pitch;
+
+	for (unsigned int y = y_start; y < y_end; y++) {
 		switch (stream->bytes_pix) {
 		case 2:
-			fl2000_xrgb888_to_rgb565_line(dst, src, width);
+			fl2000_xrgb888_to_rgb565_line(dst, src, x_start, x_end);
 			break;
 		case 3:
-			fl2000_xrgb888_to_rgb888_line(dst, src, width);
+			fl2000_xrgb888_to_rgb888_line(dst, src, x_start, x_end);
 			break;
 		default: /* Shouldn't happen */
 			break;
@@ -458,8 +516,10 @@ int fl2000_stream_enable(struct fl2000_stream *stream)
 	atomic_set(&stream->frames, 0);
 	atomic_set(&stream->rendered, 0);
 	atomic_set(&stream->dropped, 0);
-	atomic_set(&stream->render_us_total, 0);
-	atomic_set(&stream->render_us_max, 0);
+	atomic_set(&stream->map_us_total, 0);
+	atomic_set(&stream->conv_us_total, 0);
+	atomic_set(&stream->conv_us_max, 0);
+	atomic_set(&stream->damage_px_total, 0);
 	queue_work(stream->work_queue, &stream->work);
 
 	/* Kick transmit workqueue with minimum buffers submitted */
