@@ -107,6 +107,7 @@ struct fl2000_drm_if {
 	/* Software vblank source, see fl2000_vblank_timer() */
 	struct hrtimer vblank_timer;
 	ktime_t vblank_period;
+	bool src_reported;
 };
 
 /* Default until the first mode set: 60 Hz */
@@ -374,11 +375,20 @@ static void fb2000_dirty(struct drm_framebuffer *fb, struct drm_rect *rect)
 
 	map_us = (unsigned int)ktime_us_delta(ktime_get(), start);
 
+	if (!drm_if->src_reported) {
+		drm_if->src_reported = true;
+		dev_info(drm->dev, "Source framebuffer: %s memory, %s, pitch %u",
+			 data[0].is_iomem ? "I/O" : "system",
+			 fb->obj[0] && fb->obj[0]->import_attach ? "imported dma-buf" :
+								   "own GEM object",
+			 fb->pitches[0]);
+	}
+
 	ret = drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE);
 	if (ret)
 		goto out_vunmap;
 
-	fl2000_stream_compress(drm_if->stream, data[0].vaddr, fb->height, fb->width,
+	fl2000_stream_compress(drm_if->stream, &data[0], fb->height, fb->width,
 			       fb->pitches[0], rect);
 
 	drm_gem_fb_end_cpu_access(fb, DMA_FROM_DEVICE);

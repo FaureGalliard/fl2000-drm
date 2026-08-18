@@ -23,6 +23,9 @@
 
 #define FL2000_URB_TIMEOUT 100
 
+/* Must cover FL20000_MAX_WIDTH from fl2000_drm.c */
+#define FL2000_MAX_LINE_PIXELS 4096
+
 struct fl2000_stream_buf {
 	struct list_head list;
 	struct sg_table sgt;
@@ -55,6 +58,8 @@ struct fl2000_stream {
 	atomic_t conv_us_max;
 	atomic_t damage_px_total;
 	ktime_t last_report;
+	/* Cached staging buffer for one scanline of XRGB8888 source pixels */
+	u32 *line_buf;
 };
 
 /* Every test of this driver costs a reboot, so make the log say what actually
@@ -217,6 +222,7 @@ static void fl2000_stream_release(struct device *dev, void *res)
 	fl2000_stream_disable(stream);
 	destroy_workqueue(stream->work_queue);
 	fl2000_stream_put_buffers(stream);
+	kfree(stream->line_buf);
 }
 
 static void fl2000_stream_data_completion(struct urb *urb)
@@ -364,23 +370,30 @@ static void fl2000_stream_work(struct work_struct *work)
  * range: the byte swizzles below ('^ 4' and '^ 2') are relative to the start of
  * the scanline, so a partial update must keep using absolute coordinates
  */
+/* 'dbuf' is the start of the destination scanline and the x range is absolute,
+ * because the byte swizzles ('^ 4' and '^ 2') are relative to the start of the
+ * line. 'sbuf' points at the FIRST DAMAGED pixel of a cached staging copy
+ */
 static void fl2000_xrgb888_to_rgb888_line(u8 *dbuf, u32 *sbuf, u32 x_start, u32 x_end)
 {
 	unsigned int xx = x_start * 3;
 
 	for (unsigned int x = x_start; x < x_end; x++) {
-		dbuf[xx++ ^ 4] = (sbuf[x] & 0x000000FF) >> 0;
-		dbuf[xx++ ^ 4] = (sbuf[x] & 0x0000FF00) >> 8;
-		dbuf[xx++ ^ 4] = (sbuf[x] & 0x00FF0000) >> 16;
+		u32 pix = *sbuf++;
+
+		dbuf[xx++ ^ 4] = (pix & 0x000000FF) >> 0;
+		dbuf[xx++ ^ 4] = (pix & 0x0000FF00) >> 8;
+		dbuf[xx++ ^ 4] = (pix & 0x00FF0000) >> 16;
 	}
 }
 
 static void fl2000_xrgb888_to_rgb565_line(u16 *dbuf, u32 *sbuf, u32 x_start, u32 x_end)
 {
 	for (unsigned int x = x_start; x < x_end; x++) {
-		u16 val565 = ((sbuf[x] & 0x00F80000) >> 8) | ((sbuf[x] & 0x0000FC00) >> 5) |
-			     ((sbuf[x] & 0x000000F8) >> 3);
-		dbuf[x ^ 2] = val565;
+		u32 pix = *sbuf++;
+
+		dbuf[x ^ 2] = ((pix & 0x00F80000) >> 8) | ((pix & 0x0000FC00) >> 5) |
+			      ((pix & 0x000000F8) >> 3);
 	}
 }
 
@@ -397,14 +410,16 @@ static void fl2000_xrgb888_to_rgb565_line(u16 *dbuf, u32 *sbuf, u32 x_start, u32
  * previous frame - a memcpy between two of our own cached buffers, a couple of
  * milliseconds - so the pixels outside the damage stay correct.
  */
-void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned int height,
-			    unsigned int width, unsigned int pitch, struct drm_rect *rect)
+void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
+			    unsigned int height, unsigned int width, unsigned int pitch,
+			    struct drm_rect *rect)
 {
 	struct fl2000_stream_buf *cur_sb;
 	struct fl2000_stream_buf *last_sb;
 	void *dst;
 	u32 dst_line_len;
 	u32 x_start, x_end, y_start, y_end;
+	size_t span;
 
 	/* Clamp the damage to the frame; a full-frame rect is the fallback the
 	 * damage helper returns when userspace supplies no damage clips
@@ -453,20 +468,30 @@ void fl2000_stream_compress(struct fl2000_stream *stream, void *src, unsigned in
 		memcpy(cur_sb->vaddr, last_sb->vaddr, stream->buf_size);
 
 	dst = cur_sb->vaddr + (size_t)y_start * dst_line_len;
-	src += (size_t)y_start * pitch;
+	span = (x_end - x_start) * sizeof(u32);
 
 	for (unsigned int y = y_start; y < y_end; y++) {
+		/* Pull the damaged span into a cached line buffer in ONE bulk
+		 * transfer, then convert out of that. Converting straight from
+		 * the source issues a separate uncached 4-byte read per pixel,
+		 * which is what made a full frame cost 286 ms (~29 MB/s).
+		 * iosys_map_memcpy_from() also does the right thing when the
+		 * framebuffer is I/O memory rather than system RAM - the old code
+		 * dereferenced .vaddr unconditionally
+		 */
+		iosys_map_memcpy_from(stream->line_buf, src_map,
+				      (size_t)y * pitch + (size_t)x_start * sizeof(u32), span);
+
 		switch (stream->bytes_pix) {
 		case 2:
-			fl2000_xrgb888_to_rgb565_line(dst, src, x_start, x_end);
+			fl2000_xrgb888_to_rgb565_line(dst, stream->line_buf, x_start, x_end);
 			break;
 		case 3:
-			fl2000_xrgb888_to_rgb888_line(dst, src, x_start, x_end);
+			fl2000_xrgb888_to_rgb888_line(dst, stream->line_buf, x_start, x_end);
 			break;
 		default: /* Shouldn't happen */
 			break;
 		}
-		src += pitch;
 		dst += dst_line_len;
 	}
 
@@ -599,6 +624,14 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev, struct dr
 	sema_init(&stream->work_sem, 0);
 	stream->usb_dev = usb_dev;
 	stream->crtc = crtc;
+
+	/* One scanline of source pixels, sized for the widest mode we advertise */
+	stream->line_buf = kmalloc_array(FL2000_MAX_LINE_PIXELS, sizeof(u32), GFP_KERNEL);
+	if (!stream->line_buf) {
+		dev_err(&usb_dev->dev, "Cannot allocate line buffer");
+		devres_release(&usb_dev->dev, fl2000_stream_release, NULL, NULL);
+		return ERR_PTR(-ENOMEM);
+	}
 
 	stream->work_queue = create_workqueue("fl2000_stream");
 	if (!stream->work_queue) {
