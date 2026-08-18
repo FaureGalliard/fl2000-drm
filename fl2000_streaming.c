@@ -48,14 +48,25 @@ struct fl2000_stream {
 	struct usb_anchor anchor;
 	/* Throughput accounting, see fl2000_stream_report() */
 	atomic_t frames;
+	atomic_t rendered;
 	atomic_t dropped;
+	atomic_t render_us_total;
+	atomic_t render_us_max;
 	ktime_t last_report;
 };
 
-/* Every test of this driver costs a reboot, so make the log say what the link
- * actually achieved instead of leaving it to be inferred from "it feels slow".
- * 'sent' is URBs completed (real frames plus resends), 'dropped' is frames the
- * compositor handed us that had no free buffer
+/* Every test of this driver costs a reboot, so make the log say what actually
+ * happened instead of leaving it to be inferred from "it feels slow".
+ *
+ *  sent     - URBs completed: real frames PLUS resends of the last frame. This
+ *             is what the USB link carried.
+ *  rendered - times the compositor actually handed us a new frame. THIS is the
+ *             number that matches what the eye sees; 'sent' stays at the link
+ *             rate even when the same image is being resent forever.
+ *  dropped  - new frames discarded because no buffer was free.
+ *  convert  - time spent in fb2000_dirty(): vmap plus the whole-frame pixel
+ *             conversion. If this is tens of milliseconds it is the reason the
+ *             compositor cannot commit faster.
  */
 #define FL2000_REPORT_INTERVAL_MS 5000
 
@@ -63,19 +74,38 @@ static void fl2000_stream_report(struct fl2000_stream *stream)
 {
 	ktime_t now = ktime_get();
 	s64 elapsed_ms = ktime_ms_delta(now, stream->last_report);
-	unsigned int frames, dropped;
+	unsigned int frames, rendered, dropped, us_total, us_max;
 
 	if (elapsed_ms < FL2000_REPORT_INTERVAL_MS)
 		return;
 
 	stream->last_report = now;
 	frames = atomic_xchg(&stream->frames, 0);
+	rendered = atomic_xchg(&stream->rendered, 0);
 	dropped = atomic_xchg(&stream->dropped, 0);
+	us_total = atomic_xchg(&stream->render_us_total, 0);
+	us_max = atomic_xchg(&stream->render_us_max, 0);
 
-	dev_info(&stream->usb_dev->dev, "Stream: %u fps, %llu MB/s, %u frames dropped",
-		 (unsigned int)div_u64((u64)frames * 1000, elapsed_ms),
-		 div_u64((u64)frames * stream->buf_size * 1000, (u64)elapsed_ms * 1024 * 1024),
-		 dropped);
+	/* div64_u64, not div_u64: the divisor exceeds 32 bits and div_u64()
+	 * silently truncates it, which is what made this line report 1305 MB/s
+	 * over a 5 Gbps link
+	 */
+	dev_info(&stream->usb_dev->dev,
+		 "Stream: %llu sent/s, %llu rendered/s, %llu MB/s, %u dropped, convert avg %u us max %u us",
+		 div64_u64((u64)frames * 1000, elapsed_ms),
+		 div64_u64((u64)rendered * 1000, elapsed_ms),
+		 div64_u64((u64)frames * stream->buf_size * 1000,
+			   (u64)elapsed_ms * 1024 * 1024),
+		 dropped, rendered ? us_total / rendered : 0, us_max);
+}
+
+/* Called by fb2000_dirty() with the cost of one full frame conversion */
+void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int usec)
+{
+	atomic_inc(&stream->rendered);
+	atomic_add(usec, &stream->render_us_total);
+	if (usec > (unsigned int)atomic_read(&stream->render_us_max))
+		atomic_set(&stream->render_us_max, usec);
 }
 
 static void fl2000_free_sb(struct fl2000_stream_buf *sb)
@@ -426,7 +456,10 @@ int fl2000_stream_enable(struct fl2000_stream *stream)
 	stream->enabled = true;
 	stream->last_report = ktime_get();
 	atomic_set(&stream->frames, 0);
+	atomic_set(&stream->rendered, 0);
 	atomic_set(&stream->dropped, 0);
+	atomic_set(&stream->render_us_total, 0);
+	atomic_set(&stream->render_us_max, 0);
 	queue_work(stream->work_queue, &stream->work);
 
 	/* Kick transmit workqueue with minimum buffers submitted */
