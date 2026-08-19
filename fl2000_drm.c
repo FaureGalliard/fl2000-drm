@@ -167,8 +167,46 @@ static struct drm_driver fl2000_drm_driver = {
 	.patchlevel = DRM_DRIVER_PATCHLEVEL,
 };
 
+/* A compositor driving a secondary GPU will hand it the primary GPU's scanout
+ * buffer for direct scanout whenever the secondary accepts it. For this device
+ * that is the worst possible source: the buffer lives in amdgpu VRAM, so every
+ * pixel read crosses PCIe uncached. A full 1080p frame then costs ~80 ms to
+ * convert (~104 MB/s, the hard ceiling of an uncached PCIe read), which caps
+ * the display at ~12 fps no matter how fast the USB link is. It also loses the
+ * cursor: the primary GPU keeps that on its own hardware cursor plane and
+ * never composites it into the buffer we read, and this pipe has no cursor
+ * plane of its own.
+ *
+ * Refusing imported buffers makes the compositor fall back to its copy path:
+ * it renders into a dumb buffer allocated on this device, which is GEM SHMEM
+ * in system RAM and carries the cursor. The VRAM->RAM copy is then done by the
+ * source GPU (the fast PCIe direction) and our conversion reads cached memory.
+ */
+static struct drm_framebuffer *fl2000_fb_create(struct drm_device *drm, struct drm_file *file,
+						const struct drm_format_info *info,
+						const struct drm_mode_fb_cmd2 *mode_cmd)
+{
+	struct drm_gem_object *obj;
+	bool imported;
+
+	obj = drm_gem_object_lookup(file, mode_cmd->handles[0]);
+	if (!obj)
+		return ERR_PTR(-ENOENT);
+
+	imported = !!obj->import_attach;
+	drm_gem_object_put(obj);
+
+	if (imported) {
+		dev_dbg(drm->dev,
+			"Rejecting imported framebuffer, CPU reads of foreign VRAM are too slow");
+		return ERR_PTR(-EINVAL);
+	}
+
+	return drm_gem_fb_create_with_dirty(drm, file, info, mode_cmd);
+}
+
 static const struct drm_mode_config_funcs fl2000_mode_config_funcs = {
-	.fb_create = drm_gem_fb_create_with_dirty,
+	.fb_create = fl2000_fb_create,
 	.atomic_check = drm_atomic_helper_check,
 	.atomic_commit = drm_atomic_helper_commit,
 };
