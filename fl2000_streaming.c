@@ -22,15 +22,36 @@
 
 #define FL2000_URB_TIMEOUT 100
 
+/* How many shadow generations of damage history we keep. A buffer further
+ * behind than this is refreshed with a full copy
+ */
+#define FL2000_DAMAGE_LOG 16
+
+/* Diagnostic: convert the whole frame on every update instead of the damage
+ * the compositor reports. Writable at runtime, so a suspected damage-tracking
+ * problem can be confirmed without the reboot a module reload costs here
+ */
+static bool full_frame;
+module_param(full_frame, bool, 0644);
+MODULE_PARM_DESC(full_frame, "Ignore damage clips and convert the whole frame");
+
+bool fl2000_stream_full_frame(void)
+{
+	return READ_ONCE(full_frame);
+}
+
 /* Must cover FL20000_MAX_WIDTH from fl2000_drm.c */
 #define FL2000_MAX_LINE_PIXELS 4096
 
 struct fl2000_stream_buf {
 	struct list_head list;
-	/* Value of stream->shadow_seq this buffer's content was built from;
-	 * if it still matches, the buffer can be resent as it is
+	/* Generation of the desktop content and of the cursor this buffer was
+	 * built from. Both matching means the buffer can be resent as it is
 	 */
 	u32 seq;
+	u32 cursor_seq;
+	/* Where the cursor was blended in, so it can be lifted again */
+	struct drm_rect cursor_rect;
 	struct sg_table sgt;
 	struct page **pages;
 	unsigned int nr_pages;
@@ -55,6 +76,16 @@ struct fl2000_stream {
 	void *shadow;
 	struct mutex shadow_lock; /* Serialises shadow/cursor against the send path */
 	u32 shadow_seq;
+	/* What changed at each shadow generation. A buffer that is only a few
+	 * generations behind is caught up by replaying these rectangles
+	 * instead of copying the whole frame - the difference between a few
+	 * kilobytes and 4 MB on every pointer twitch
+	 */
+	struct drm_rect damage_log[FL2000_DAMAGE_LOG];
+	/* Bumped by cursor changes only, so moving the pointer never
+	 * invalidates the desktop content a buffer already holds
+	 */
+	u32 cursor_seq;
 	/* Cursor sprite in ARGB8888, blended on the way out. Deliberately kept
 	 * OUT of the shadow: the pointer then moves without touching the
 	 * source framebuffer at all
@@ -355,10 +386,15 @@ static void fl2000_blend_cursor_rgb888_line(u8 *dbuf, const u32 *cbuf, u32 x_sta
 	}
 }
 
-static void fl2000_blend_cursor(struct fl2000_stream *stream, void *dst)
+/* Blend the cursor into 'dst' and report the area it covered in 'rect', so the
+ * next rebuild knows exactly what to restore
+ */
+static void fl2000_blend_cursor(struct fl2000_stream *stream, void *dst, struct drm_rect *rect)
 {
 	u32 dst_line_len = stream->width * stream->bytes_pix;
 	int cy_start, cy_end, cx_start, cx_end;
+
+	*rect = (struct drm_rect){ 0, 0, 0, 0 };
 
 	if (!stream->cursor_w || !stream->cursor_h || !stream->width)
 		return;
@@ -373,6 +409,8 @@ static void fl2000_blend_cursor(struct fl2000_stream *stream, void *dst)
 	if (cx_start >= cx_end || cy_start >= cy_end)
 		return;
 
+	*rect = (struct drm_rect){ cx_start, cy_start, cx_end, cy_end };
+
 	for (int y = cy_start; y < cy_end; y++) {
 		const u32 *cline = stream->cursor_argb +
 				   (size_t)(y - stream->cursor_y) * stream->cursor_w +
@@ -386,21 +424,80 @@ static void fl2000_blend_cursor(struct fl2000_stream *stream, void *dst)
 	}
 }
 
+/* Copy one rectangle of the shadow into an outgoing buffer */
+static void fl2000_copy_rect(struct fl2000_stream *stream, void *dst, const struct drm_rect *r)
+{
+	u32 line_len = stream->width * stream->bytes_pix;
+	size_t off, span;
+	int x1, x2, y1, y2;
+
+	/* Clamp here rather than at every call site: a rectangle can outlive
+	 * the geometry it was recorded under, and a mode change that keeps the
+	 * buffer size (1920x1080 to 1080x1920) keeps the buffers too
+	 */
+	x1 = clamp(r->x1, 0, (int)stream->width);
+	x2 = clamp(r->x2, 0, (int)stream->width);
+	y1 = clamp(r->y1, 0, (int)stream->height);
+	y2 = clamp(r->y2, 0, (int)stream->height);
+	if (x1 >= x2 || y1 >= y2)
+		return;
+
+	off = (size_t)x1 * stream->bytes_pix;
+	span = (size_t)(x2 - x1) * stream->bytes_pix;
+
+	for (int y = y1; y < y2; y++) {
+		size_t line = (size_t)y * line_len + off;
+
+		memcpy(dst + line, stream->shadow + line, span);
+	}
+}
+
 /* Fill one URB buffer with what should be on screen right now: the shadow
- * frame plus the cursor. A buffer that already carries the current sequence
- * needs neither, which is the common case on an idle desktop - the same image
- * is then resent at the link rate for free
+ * frame plus the cursor.
+ *
+ * Both parts are brought up to date incrementally. A buffer that is only a few
+ * generations behind replays the damage rectangles that happened since, rather
+ * than copying the whole frame, and a buffer whose desktop content is already
+ * current only has to lift the cursor from where it was and blend it where it
+ * is now. Without that split every pointer movement rewrote 4 MB per buffer,
+ * six times over, at the link rate
  */
 static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stream_buf *sb)
 {
 	guard(mutex)(&stream->shadow_lock);
 
-	if (!stream->shadow || sb->seq == stream->shadow_seq)
+	if (!stream->shadow)
 		return;
 
-	memcpy(sb->vaddr, stream->shadow, stream->buf_size);
-	fl2000_blend_cursor(stream, sb->vaddr);
-	sb->seq = stream->shadow_seq;
+	if (sb->seq != stream->shadow_seq) {
+		u32 behind = stream->shadow_seq - sb->seq;
+
+		if (!sb->seq || behind >= FL2000_DAMAGE_LOG) {
+			memcpy(sb->vaddr, stream->shadow, stream->buf_size);
+		} else {
+			/* Replay the rectangles one by one rather than their
+			 * bounding box: damage in two opposite corners would
+			 * otherwise cost a full-frame copy
+			 */
+			for (u32 seq = sb->seq + 1; seq != stream->shadow_seq + 1; seq++)
+				fl2000_copy_rect(stream, sb->vaddr,
+						 &stream->damage_log[seq % FL2000_DAMAGE_LOG]);
+		}
+
+		sb->seq = stream->shadow_seq;
+		/* The copy may have overwritten part of the blended cursor, and
+		 * left the rest of it behind. Redo it from a known state
+		 */
+		sb->cursor_seq = 0;
+	}
+
+	if (sb->cursor_seq == stream->cursor_seq)
+		return;
+
+	/* Lift the old cursor by restoring the desktop underneath it */
+	fl2000_copy_rect(stream, sb->vaddr, &sb->cursor_rect);
+	fl2000_blend_cursor(stream, sb->vaddr, &sb->cursor_rect);
+	sb->cursor_seq = stream->cursor_seq;
 }
 
 /* TODO: convert to tasklet */
@@ -590,6 +687,8 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 	}
 
 	stream->shadow_seq++;
+	stream->damage_log[stream->shadow_seq % FL2000_DAMAGE_LOG] =
+		(struct drm_rect){ x_start, y_start, x_end, y_end };
 }
 
 /* Hand the cursor sprite and its position to the send path. 'argb' may be NULL
@@ -624,7 +723,7 @@ void fl2000_stream_set_cursor(struct fl2000_stream *stream, const u32 *argb, uns
 		stream->cursor_h = 0;
 	}
 
-	stream->shadow_seq++;
+	stream->cursor_seq++;
 }
 
 /* Move the cursor without touching its image, the common case by far */
@@ -640,7 +739,7 @@ void fl2000_stream_move_cursor(struct fl2000_stream *stream, int x, int y)
 
 	stream->cursor_x = x;
 	stream->cursor_y = y;
-	stream->shadow_seq++;
+	stream->cursor_seq++;
 }
 
 int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
@@ -687,7 +786,11 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 	}
 	vfree(stream->shadow);
 	stream->shadow = shadow;
+	/* Both generations start non-zero: a buffer carrying zero has never
+	 * been built and always takes the full-copy path
+	 */
 	stream->shadow_seq++;
+	stream->cursor_seq++;
 
 	stream->buf_size = size;
 

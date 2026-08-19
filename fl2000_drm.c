@@ -458,6 +458,18 @@ static void fl2000_primary_atomic_update(struct drm_plane *plane, struct drm_ato
 	if (!new_state->fb)
 		return;
 
+	/* Diagnostic escape hatch: converting everything is what the driver
+	 * would do if it trusted no damage information at all, so it says
+	 * whether a visual artefact comes from damage tracking or from
+	 * further down the pipeline. Toggle it at runtime via
+	 * /sys/module/fl2000/parameters/full_frame
+	 */
+	if (fl2000_stream_full_frame()) {
+		rect = (struct drm_rect){ 0, 0, new_state->fb->width, new_state->fb->height };
+		fb2000_dirty(new_state->fb, &rect);
+		return;
+	}
+
 	if (drm_atomic_helper_damage_merged(old_state, new_state, &rect))
 		fb2000_dirty(new_state->fb, &rect);
 }

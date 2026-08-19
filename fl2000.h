@@ -174,6 +174,7 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 void fl2000_stream_set_cursor(struct fl2000_stream *stream, const u32 *argb, unsigned int w,
 			      unsigned int h, int x, int y);
 void fl2000_stream_move_cursor(struct fl2000_stream *stream, int x, int y);
+bool fl2000_stream_full_frame(void);
 void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int map_us,
 			       unsigned int conv_us, unsigned int damage_px);
 void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
