@@ -18,6 +18,8 @@
 #include <linux/component.h>
 #include <linux/regmap.h>
 #include <linux/vmalloc.h>
+#include <linux/mutex.h>
+#include <linux/cleanup.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-mapping.h>
 #include <linux/time.h>
@@ -43,10 +45,13 @@
 #include <drm/drm_encoder.h>
 #include <drm/drm_plane.h>
 #include <drm/drm_probe_helper.h>
+#include <drm/drm_crtc_helper.h>
+#include <drm/drm_plane_helper.h>
+#include <drm/drm_gem_atomic_helper.h>
+#include <drm/drm_modeset_helper_vtables.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_client.h>
 #include <drm/drm_modeset_helper.h>
-#include <drm/drm_simple_kms_helper.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_damage_helper.h>
 
@@ -159,7 +164,16 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev, struct dr
 void fl2000_stream_destroy(struct usb_device *usb_dev);
 
 /* Streaming interface */
-int fl2000_stream_mode_set(struct fl2000_stream *stream, int pixels, u32 bytes_pix);
+/* Largest cursor we accept, and what we advertise to userspace. The sprite is
+ * blended into every outgoing frame by the CPU, so keep it small
+ */
+#define FL2000_CURSOR_MAX 64
+
+int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
+			   unsigned int height, u32 bytes_pix);
+void fl2000_stream_set_cursor(struct fl2000_stream *stream, const u32 *argb, unsigned int w,
+			      unsigned int h, int x, int y);
+void fl2000_stream_move_cursor(struct fl2000_stream *stream, int x, int y);
 void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int map_us,
 			       unsigned int conv_us, unsigned int damage_px);
 void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,

@@ -23,6 +23,13 @@ static const u32 fl2000_pixel_formats[] = {
 	DRM_FORMAT_XRGB8888,
 };
 
+/* The cursor sprite is blended into the outgoing frame by the CPU, so alpha is
+ * the only thing that matters here
+ */
+static const u32 fl2000_cursor_formats[] = {
+	DRM_FORMAT_ARGB8888,
+};
+
 /* Maximum pixel clock set to 500MHz. It is hard to get more or less precise PLL configuration for
  * higher clock
  */
@@ -101,7 +108,15 @@ static unsigned int fl2000_get_bytes_pix(enum usb_device_speed speed, unsigned i
 struct fl2000_drm_if {
 	struct usb_device *usb_dev;
 	struct drm_device drm;
-	struct drm_simple_display_pipe pipe;
+	/* Plain KMS objects rather than drm_simple_display_pipe: that helper
+	 * only ever creates a primary plane, and without a cursor plane the
+	 * compositor keeps the pointer on the primary GPU's hardware cursor,
+	 * where it never reaches this output at all
+	 */
+	struct drm_plane primary;
+	struct drm_plane cursor;
+	struct drm_crtc crtc;
+	struct drm_encoder encoder;
 	struct fl2000_stream *stream;
 	struct fl2000_intr *intr;
 	/* Software vblank source, see fl2000_vblank_timer() */
@@ -137,7 +152,7 @@ static enum hrtimer_restart fl2000_vblank_timer(struct hrtimer *timer)
 {
 	struct fl2000_drm_if *drm_if = container_of(timer, struct fl2000_drm_if, vblank_timer);
 
-	drm_crtc_handle_vblank(&drm_if->pipe.crtc);
+	drm_crtc_handle_vblank(&drm_if->crtc);
 	hrtimer_forward_now(timer, drm_if->vblank_period);
 
 	return HRTIMER_RESTART;
@@ -172,15 +187,12 @@ static struct drm_driver fl2000_drm_driver = {
  * that is the worst possible source: the buffer lives in amdgpu VRAM, so every
  * pixel read crosses PCIe uncached. A full 1080p frame then costs ~80 ms to
  * convert (~104 MB/s, the hard ceiling of an uncached PCIe read), which caps
- * the display at ~12 fps no matter how fast the USB link is. It also loses the
- * cursor: the primary GPU keeps that on its own hardware cursor plane and
- * never composites it into the buffer we read, and this pipe has no cursor
- * plane of its own.
+ * the display at ~12 fps no matter how fast the USB link is.
  *
  * Refusing imported buffers makes the compositor fall back to its copy path:
  * it renders into a dumb buffer allocated on this device, which is GEM SHMEM
- * in system RAM and carries the cursor. The VRAM->RAM copy is then done by the
- * source GPU (the fast PCIe direction) and our conversion reads cached memory.
+ * in system RAM. The VRAM->RAM copy is then done by the source GPU (the fast
+ * PCIe direction) and our conversion reads cached memory.
  */
 static struct drm_framebuffer *fl2000_fb_create(struct drm_device *drm, struct drm_file *file,
 						const struct drm_format_info *info,
@@ -333,10 +345,10 @@ static int fl2000_mode_calc(const struct drm_display_mode *mode,
 	return -1;
 }
 
-static enum drm_mode_status fl2000_display_mode_valid(struct drm_simple_display_pipe *pipe,
-						      const struct drm_display_mode *mode)
+static enum drm_mode_status fl2000_crtc_mode_valid(struct drm_crtc *crtc,
+						   const struct drm_display_mode *mode)
 {
-	struct drm_device *drm = pipe->crtc.dev;
+	struct drm_device *drm = crtc->dev;
 	struct drm_display_mode adjusted_mode;
 	struct fl2000_pll pll;
 	struct fl2000_drm_if *drm_if = drm->dev_private;
@@ -352,17 +364,12 @@ static enum drm_mode_status fl2000_display_mode_valid(struct drm_simple_display_
 	return MODE_OK;
 }
 
-static void fl2000_display_enable(struct drm_simple_display_pipe *pipe,
-				  struct drm_crtc_state *cstate,
-				  struct drm_plane_state *plane_state)
+static void fl2000_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
-	struct drm_crtc *crtc = &pipe->crtc;
-	struct drm_device *drm = pipe->crtc.dev;
+	struct drm_device *drm = crtc->dev;
 	struct fl2000_drm_if *drm_if = drm->dev_private;
 
-	/* TODO: check cstate/pstate? */
-	UNUSED(cstate);
-	UNUSED(plane_state);
+	UNUSED(state);
 
 	fl2000_stream_enable(drm_if->stream);
 
@@ -371,11 +378,12 @@ static void fl2000_display_enable(struct drm_simple_display_pipe *pipe,
 	hrtimer_start(&drm_if->vblank_timer, drm_if->vblank_period, HRTIMER_MODE_REL);
 }
 
-static void fl2000_display_disable(struct drm_simple_display_pipe *pipe)
+static void fl2000_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
-	struct drm_crtc *crtc = &pipe->crtc;
-	struct drm_device *drm = pipe->crtc.dev;
+	struct drm_device *drm = crtc->dev;
 	struct fl2000_drm_if *drm_if = drm->dev_private;
+
+	UNUSED(state);
 
 	/* Order matters on the unplug path: release any vblank waiter first, then
 	 * stop the timer, and only then tear the stream down. Stopping the clock
@@ -441,36 +449,179 @@ out_exit:
 	drm_dev_exit(idx);
 }
 
-static void fl2000_display_update(struct drm_simple_display_pipe *pipe,
-				  struct drm_plane_state *old_state)
+static void fl2000_primary_atomic_update(struct drm_plane *plane, struct drm_atomic_state *state)
 {
-	struct drm_crtc *crtc = &pipe->crtc;
-	struct drm_device *drm = crtc->dev;
-	struct drm_pending_vblank_event *event = crtc->state->event;
-	struct drm_plane_state *state = pipe->plane.state;
+	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(state, plane);
+	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
 	struct drm_rect rect;
 
-	if (drm_atomic_helper_damage_merged(old_state, state, &rect))
-		fb2000_dirty(state->fb, &rect);
+	if (!new_state->fb)
+		return;
 
-	if (event) {
-		crtc->state->event = NULL;
-
-		spin_lock_irq(&drm->event_lock);
-		if (crtc->state->active && drm_crtc_vblank_get(crtc) == 0)
-			drm_crtc_arm_vblank_event(crtc, event);
-		else
-			drm_crtc_send_vblank_event(crtc, event);
-		spin_unlock_irq(&drm->event_lock);
-	}
+	if (drm_atomic_helper_damage_merged(old_state, new_state, &rect))
+		fb2000_dirty(new_state->fb, &rect);
 }
 
-/* Logical pipe management (no HW configuration here) */
-static const struct drm_simple_display_pipe_funcs fl2000_display_funcs = {
-	.mode_valid = fl2000_display_mode_valid,
-	.enable = fl2000_display_enable,
-	.disable = fl2000_display_disable,
-	.update = fl2000_display_update
+static int fl2000_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_state *state)
+{
+	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
+	struct drm_crtc_state *crtc_state;
+	bool is_cursor = plane->type == DRM_PLANE_TYPE_CURSOR;
+
+	if (!new_state->crtc)
+		return 0;
+
+	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
+	if (!crtc_state)
+		return -EINVAL;
+
+	/* The cursor may be placed anywhere, including partly off-screen; the
+	 * primary plane must cover the mode exactly, as it is the frame
+	 */
+	return drm_atomic_helper_check_plane_state(new_state, crtc_state, DRM_PLANE_NO_SCALING,
+						   DRM_PLANE_NO_SCALING, is_cursor, false);
+}
+
+/* Hand the cursor sprite to the streaming side, which blends it into every
+ * outgoing frame. Moving the pointer is by far the most common update and
+ * carries the same framebuffer, so it skips the copy entirely
+ */
+static void fl2000_cursor_atomic_update(struct drm_plane *plane, struct drm_atomic_state *state)
+{
+	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(state, plane);
+	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
+	struct drm_framebuffer *fb = new_state->fb;
+	struct fl2000_drm_if *drm_if = plane->dev->dev_private;
+	struct iosys_map map[DRM_FORMAT_MAX_PLANES];
+	struct iosys_map data[DRM_FORMAT_MAX_PLANES];
+	u32 *sprite;
+	unsigned int w, h;
+	int idx;
+
+	if (!fb) {
+		fl2000_stream_set_cursor(drm_if->stream, NULL, 0, 0, 0, 0);
+		return;
+	}
+
+	if (fb == old_state->fb) {
+		fl2000_stream_move_cursor(drm_if->stream, new_state->crtc_x, new_state->crtc_y);
+		return;
+	}
+
+	if (!drm_dev_enter(plane->dev, &idx))
+		return;
+
+	if (drm_gem_fb_vmap(fb, map, data))
+		goto out_exit;
+
+	w = min_t(unsigned int, fb->width, FL2000_CURSOR_MAX);
+	h = min_t(unsigned int, fb->height, FL2000_CURSOR_MAX);
+
+	/* Repack into a tightly packed sprite: the stream side wants w*h ARGB
+	 * pixels, while the framebuffer carries an arbitrary pitch
+	 */
+	sprite = kmalloc_array((size_t)w * h, sizeof(u32), GFP_KERNEL);
+	if (!sprite)
+		goto out_vunmap;
+
+	if (drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE))
+		goto out_free;
+
+	for (unsigned int y = 0; y < h; y++)
+		iosys_map_memcpy_from(sprite + (size_t)y * w, &data[0],
+				      (size_t)y * fb->pitches[0], (size_t)w * sizeof(u32));
+
+	drm_gem_fb_end_cpu_access(fb, DMA_FROM_DEVICE);
+
+	fl2000_stream_set_cursor(drm_if->stream, sprite, w, h, new_state->crtc_x,
+				 new_state->crtc_y);
+
+out_free:
+	kfree(sprite);
+out_vunmap:
+	drm_gem_fb_vunmap(fb, map);
+out_exit:
+	drm_dev_exit(idx);
+}
+
+static const struct drm_plane_helper_funcs fl2000_primary_helper_funcs = {
+	.prepare_fb = drm_gem_plane_helper_prepare_fb,
+	.atomic_check = fl2000_plane_atomic_check,
+	.atomic_update = fl2000_primary_atomic_update,
+};
+
+static const struct drm_plane_helper_funcs fl2000_cursor_helper_funcs = {
+	.prepare_fb = drm_gem_plane_helper_prepare_fb,
+	.atomic_check = fl2000_plane_atomic_check,
+	.atomic_update = fl2000_cursor_atomic_update,
+};
+
+static const struct drm_plane_funcs fl2000_plane_funcs = {
+	.update_plane = drm_atomic_helper_update_plane,
+	.disable_plane = drm_atomic_helper_disable_plane,
+	.destroy = drm_plane_cleanup,
+	.reset = drm_atomic_helper_plane_reset,
+	.atomic_duplicate_state = drm_atomic_helper_plane_duplicate_state,
+	.atomic_destroy_state = drm_atomic_helper_plane_destroy_state,
+};
+
+/* The event is armed here rather than in the plane update: by the time the
+ * CRTC is flushed every plane of this commit has been applied
+ */
+static void fl2000_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_state *state)
+{
+	struct drm_device *drm = crtc->dev;
+	struct drm_pending_vblank_event *event = crtc->state->event;
+
+	UNUSED(state);
+
+	if (!event)
+		return;
+
+	crtc->state->event = NULL;
+
+	spin_lock_irq(&drm->event_lock);
+	if (crtc->state->active && drm_crtc_vblank_get(crtc) == 0)
+		drm_crtc_arm_vblank_event(crtc, event);
+	else
+		drm_crtc_send_vblank_event(crtc, event);
+	spin_unlock_irq(&drm->event_lock);
+}
+
+/* vblank is a free-running hrtimer started with the CRTC, so there is no
+ * hardware source to gate. The callbacks still have to exist: without them
+ * drm_crtc_vblank_get() fails and every page flip completes immediately,
+ * which is what used to make the compositor's pacing meaningless
+ */
+static int fl2000_crtc_enable_vblank(struct drm_crtc *crtc)
+{
+	UNUSED(crtc);
+
+	return 0;
+}
+
+static void fl2000_crtc_disable_vblank(struct drm_crtc *crtc)
+{
+	UNUSED(crtc);
+}
+
+static const struct drm_crtc_helper_funcs fl2000_crtc_helper_funcs = {
+	.mode_valid = fl2000_crtc_mode_valid,
+	.atomic_check = drm_crtc_helper_atomic_check,
+	.atomic_flush = fl2000_crtc_atomic_flush,
+	.atomic_enable = fl2000_crtc_atomic_enable,
+	.atomic_disable = fl2000_crtc_atomic_disable,
+};
+
+static const struct drm_crtc_funcs fl2000_crtc_funcs = {
+	.set_config = drm_atomic_helper_set_config,
+	.page_flip = drm_atomic_helper_page_flip,
+	.destroy = drm_crtc_cleanup,
+	.reset = drm_atomic_helper_crtc_reset,
+	.atomic_duplicate_state = drm_atomic_helper_crtc_duplicate_state,
+	.atomic_destroy_state = drm_atomic_helper_crtc_destroy_state,
+	.enable_vblank = fl2000_crtc_enable_vblank,
+	.disable_vblank = fl2000_crtc_disable_vblank,
 };
 
 static void fl2000_output_mode_set(struct drm_encoder *encoder, struct drm_display_mode *mode,
@@ -537,7 +688,7 @@ static void fl2000_output_mode_set(struct drm_encoder *encoder, struct drm_displ
 	dev_info(drm->dev, "Vblank period: %lld us (%d Hz)", div_u64(drm_if->vblank_period, 1000),
 		 drm_mode_vrefresh(adjusted_mode));
 
-	fl2000_stream_mode_set(drm_if->stream, mode->hdisplay * mode->vdisplay, bytes_pix);
+	fl2000_stream_mode_set(drm_if->stream, mode->hdisplay, mode->vdisplay, bytes_pix);
 }
 
 /* FL2000 HW control functions: mode configuration, turn on/off */
@@ -620,31 +771,70 @@ int fl2000_drm_bind(struct device *master)
 	mode_config->max_width = FL20000_MAX_WIDTH;
 	mode_config->min_height = 1;
 	mode_config->max_height = FL20000_MAX_HEIGHT;
+	/* Advertised so userspace sizes its sprite to what the blend path
+	 * accepts; a larger cursor is rejected in the plane's atomic check
+	 */
+	mode_config->cursor_width = FL2000_CURSOR_MAX;
+	mode_config->cursor_height = FL2000_CURSOR_MAX;
 
-	ret = drm_simple_display_pipe_init(drm, &drm_if->pipe, &fl2000_display_funcs,
-					   fl2000_pixel_formats, ARRAY_SIZE(fl2000_pixel_formats),
-					   NULL, NULL);
+	/* Planes first: drm_crtc_init_with_planes() needs them, so their
+	 * possible_crtcs mask can only be filled in once the CRTC exists
+	 */
+	ret = drm_universal_plane_init(drm, &drm_if->primary, 0, &fl2000_plane_funcs,
+				       fl2000_pixel_formats, ARRAY_SIZE(fl2000_pixel_formats),
+				       NULL, DRM_PLANE_TYPE_PRIMARY, NULL);
 	if (ret) {
-		dev_err(drm->dev, "Cannot configure simple display pipe (%d)", ret);
+		dev_err(drm->dev, "Cannot initialize primary plane (%d)", ret);
 		return ret;
 	}
+	drm_plane_helper_add(&drm_if->primary, &fl2000_primary_helper_funcs);
 
 	/* Enable the damage-clips property the update path relies on
 	 * (drm_atomic_helper_damage_merged); also silences a DRM warning
 	 */
-	drm_plane_enable_fb_damage_clips(&drm_if->pipe.plane);
+	drm_plane_enable_fb_damage_clips(&drm_if->primary);
+
+	ret = drm_universal_plane_init(drm, &drm_if->cursor, 0, &fl2000_plane_funcs,
+				       fl2000_cursor_formats, ARRAY_SIZE(fl2000_cursor_formats),
+				       NULL, DRM_PLANE_TYPE_CURSOR, NULL);
+	if (ret) {
+		dev_err(drm->dev, "Cannot initialize cursor plane (%d)", ret);
+		return ret;
+	}
+	drm_plane_helper_add(&drm_if->cursor, &fl2000_cursor_helper_funcs);
+
+	ret = drm_crtc_init_with_planes(drm, &drm_if->crtc, &drm_if->primary, &drm_if->cursor,
+					&fl2000_crtc_funcs, NULL);
+	if (ret) {
+		dev_err(drm->dev, "Cannot initialize CRTC (%d)", ret);
+		return ret;
+	}
+	drm_crtc_helper_add(&drm_if->crtc, &fl2000_crtc_helper_funcs);
+
+	drm_if->primary.possible_crtcs = drm_crtc_mask(&drm_if->crtc);
+	drm_if->cursor.possible_crtcs = drm_crtc_mask(&drm_if->crtc);
+
+	/* Managed: the encoder needs no funcs of its own, and drmm_ cleans it
+	 * up with the device rather than through a .destroy hook
+	 */
+	ret = drmm_encoder_init(drm, &drm_if->encoder, NULL, DRM_MODE_ENCODER_TMDS, NULL);
+	if (ret) {
+		dev_err(drm->dev, "Cannot initialize encoder (%d)", ret);
+		return ret;
+	}
+	drm_if->encoder.possible_crtcs = drm_crtc_mask(&drm_if->crtc);
 
 	/* Register 'mode_set' function to operate prior to bridge */
-	drm_encoder_helper_add(&drm_if->pipe.encoder, &fl2000_encoder_funcs);
+	drm_encoder_helper_add(&drm_if->encoder, &fl2000_encoder_funcs);
 
 	/* Start streaming interface */
-	drm_if->stream = fl2000_stream_create(usb_dev, &drm_if->pipe.crtc);
+	drm_if->stream = fl2000_stream_create(usb_dev, &drm_if->crtc);
 
 	/* Start interrupts interface */
 	drm_if->intr = fl2000_intr_create(usb_dev, drm);
 
 	/* Attach bridge */
-	ret = component_bind_all(master, &drm_if->pipe);
+	ret = component_bind_all(master, &drm_if->encoder);
 	if (ret) {
 		dev_err(drm->dev, "Cannot attach bridge (%d)", ret);
 		return ret;
