@@ -471,6 +471,14 @@ static int fl2000_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_
 	if (!new_state->crtc)
 		return 0;
 
+	/* The blend path works on a sprite of at most the advertised size, and
+	 * clipping one silently would put a truncated pointer on screen
+	 */
+	if (is_cursor && new_state->fb &&
+	    (new_state->fb->width > FL2000_CURSOR_MAX ||
+	     new_state->fb->height > FL2000_CURSOR_MAX))
+		return -EINVAL;
+
 	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
 	if (!crtc_state)
 		return -EINVAL;
@@ -514,8 +522,9 @@ static void fl2000_cursor_atomic_update(struct drm_plane *plane, struct drm_atom
 	if (drm_gem_fb_vmap(fb, map, data))
 		goto out_exit;
 
-	w = min_t(unsigned int, fb->width, FL2000_CURSOR_MAX);
-	h = min_t(unsigned int, fb->height, FL2000_CURSOR_MAX);
+	/* Size is bounded by the atomic check above */
+	w = fb->width;
+	h = fb->height;
 
 	/* Repack into a tightly packed sprite: the stream side wants w*h ARGB
 	 * pixels, while the framebuffer carries an arbitrary pitch
