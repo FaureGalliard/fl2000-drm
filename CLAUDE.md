@@ -98,6 +98,18 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
   over PCIe uncached (~104 MB/s, ~80 ms per 1080p frame) and the cursor stays on
   the primary GPU's hardware cursor plane, invisible on this output. Rejecting
   imports forces the compositor's copy path into our own SHMEM dumb buffer.
+- **Damage lands in the shadow frame, never in a chain of URB buffers.**
+  `fl2000_stream_compress()` converts only the damaged rectangle, so the pixels
+  around it must come from somewhere authoritative. Seeding an outgoing buffer
+  from "whichever list-mate looks newest" made frame age depend on list
+  membership, and a frame dropped for lack of a free buffer took its damage
+  with it — that is what left trails behind a quickly dragged window.
+- **The cursor is blended on the way out, not into the shadow.** Moving the
+  pointer then costs one 64x64 blend and never re-reads the source framebuffer.
+  Without a cursor plane of our own the compositor keeps the pointer on the
+  primary GPU's hardware cursor, where it never reaches this output —
+  `drm_simple_display_pipe` could not provide one, which is why the driver now
+  builds its own CRTC, planes and encoder.
 - **Framebuffers must use GEM SHMEM, not GEM DMA/CMA.** A 1080p buffer needs
   ~8.3 MB physically contiguous, which cannot be allocated on x86 without CMA.
   The device never DMAs the framebuffer — the CPU repacks it into URB buffers.
