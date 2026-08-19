@@ -93,6 +93,11 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 - **The IT66121 component must live as long as the USB device**, not per bind
   cycle. Destroying and re-creating it leaves dangling pointers in the aggregate
   match data and Oopses in `component_bind_all()` on the next bind.
+- **Never let the compositor scan out an imported framebuffer.** If `fb_create`
+  accepts a dma-buf from the primary GPU, every pixel is read from foreign VRAM
+  over PCIe uncached (~104 MB/s, ~80 ms per 1080p frame) and the cursor stays on
+  the primary GPU's hardware cursor plane, invisible on this output. Rejecting
+  imports forces the compositor's copy path into our own SHMEM dumb buffer.
 - **Framebuffers must use GEM SHMEM, not GEM DMA/CMA.** A 1080p buffer needs
   ~8.3 MB physically contiguous, which cannot be allocated on x86 without CMA.
   The device never DMAs the framebuffer — the CPU repacks it into URB buffers.
