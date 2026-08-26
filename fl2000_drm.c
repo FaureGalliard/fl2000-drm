@@ -182,35 +182,82 @@ static struct drm_driver fl2000_drm_driver = {
 	.patchlevel = DRM_DRIVER_PATCHLEVEL,
 };
 
-/* A compositor driving a secondary GPU will hand it the primary GPU's scanout
- * buffer for direct scanout whenever the secondary accepts it. For this device
- * that is the worst possible source: the buffer lives in amdgpu VRAM, so every
- * pixel read crosses PCIe uncached. A full 1080p frame then costs ~80 ms to
- * convert (~104 MB/s, the hard ceiling of an uncached PCIe read), which caps
- * the display at ~12 fps no matter how fast the USB link is.
+/* What to do with a framebuffer the compositor imported from another GPU */
+enum fl2000_import_policy {
+	FL2000_IMPORT_NEVER = 0,	/* refuse every imported buffer */
+	FL2000_IMPORT_ALWAYS = 1,	/* accept them all, however slow to read */
+	FL2000_IMPORT_SYSTEM = 2,	/* accept only those backed by system RAM */
+};
+
+static int allow_import = FL2000_IMPORT_SYSTEM;
+module_param(allow_import, int, 0644);
+MODULE_PARM_DESC(allow_import,
+		 "Imported framebuffers: 0 refuse, 1 accept, 2 accept only system memory");
+
+/* A compositor driving a secondary GPU hands it the primary GPU's scanout
+ * buffer whenever the secondary accepts it. Whether that is a good deal
+ * depends entirely on where the buffer lives.
  *
- * Refusing imported buffers makes the compositor fall back to its copy path:
- * it renders into a dumb buffer allocated on this device, which is GEM SHMEM
- * in system RAM. The VRAM->RAM copy is then done by the source GPU (the fast
- * PCIe direction) and our conversion reads cached memory.
+ * If it is in the primary GPU's VRAM, every pixel read crosses PCIe uncached:
+ * a full 1080p frame costs ~80 ms to convert (~104 MB/s, the ceiling of an
+ * uncached PCIe read), which caps the display at ~12 fps no matter how fast
+ * the USB link is. Refusing those is worth it.
+ *
+ * But refusing ALL of them forces the compositor into its CPU copy path, and
+ * that path allocates per frame and does not give the memory back - measured
+ * at ~1.7 GB/min of amdgpu GTT while frames are being produced, until the GTT
+ * saturates and TTM starts evicting buffers with the CPU (89% of gnome-shell's
+ * time in copy_page). That starves the whole desktop, not just this output.
+ *
+ * So decide per buffer instead of by category: an import backed by system RAM
+ * is read at memory speed and is exactly what we want, while one backed by I/O
+ * memory is the slow case worth refusing. The policy is a module parameter so
+ * both extremes can still be selected at runtime without a reboot, which
+ * matters because the module cannot be reloaded while a compositor holds the
+ * DRM device.
  */
+static bool fl2000_import_is_system_memory(struct drm_gem_object *obj)
+{
+	struct iosys_map map;
+	bool system;
+
+	if (dma_buf_vmap_unlocked(obj->import_attach->dmabuf, &map))
+		return false;
+
+	system = !map.is_iomem;
+	dma_buf_vunmap_unlocked(obj->import_attach->dmabuf, &map);
+
+	return system;
+}
+
 static struct drm_framebuffer *fl2000_fb_create(struct drm_device *drm, struct drm_file *file,
 						const struct drm_format_info *info,
 						const struct drm_mode_fb_cmd2 *mode_cmd)
 {
 	struct drm_gem_object *obj;
-	bool imported;
+	bool reject = false;
 
 	obj = drm_gem_object_lookup(file, mode_cmd->handles[0]);
 	if (!obj)
 		return ERR_PTR(-ENOENT);
 
-	imported = !!obj->import_attach;
+	if (obj->import_attach) {
+		switch (allow_import) {
+		case FL2000_IMPORT_ALWAYS:
+			break;
+		case FL2000_IMPORT_SYSTEM:
+			reject = !fl2000_import_is_system_memory(obj);
+			break;
+		default:
+			reject = true;
+			break;
+		}
+	}
+
 	drm_gem_object_put(obj);
 
-	if (imported) {
-		dev_dbg(drm->dev,
-			"Rejecting imported framebuffer, CPU reads of foreign VRAM are too slow");
+	if (reject) {
+		dev_dbg(drm->dev, "Rejecting imported framebuffer (policy %d)", allow_import);
 		return ERR_PTR(-EINVAL);
 	}
 

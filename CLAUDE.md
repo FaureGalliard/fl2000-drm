@@ -92,11 +92,15 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 - **The IT66121 component must live as long as the USB device**, not per bind
   cycle. Destroying and re-creating it leaves dangling pointers in the aggregate
   match data and Oopses in `component_bind_all()` on the next bind.
-- **Never let the compositor scan out an imported framebuffer.** If `fb_create`
-  accepts a dma-buf from the primary GPU, every pixel is read from foreign VRAM
-  over PCIe uncached (~104 MB/s, ~80 ms per 1080p frame) and the cursor stays on
-  the primary GPU's hardware cursor plane, invisible on this output. Rejecting
-  imports forces the compositor's copy path into our own SHMEM dumb buffer.
+- **Judge an imported framebuffer by where it lives, not by the fact that it
+  was imported.** A dma-buf in the primary GPU's VRAM is read over PCIe
+  uncached (~104 MB/s, ~80 ms per 1080p frame) and must be refused. But
+  refusing *all* imports forces the compositor into its CPU copy path, which
+  allocates per frame and never gives the memory back — measured at ~1.7 GB/min
+  of amdgpu GTT while frames are produced, until TTM evicts with the CPU (89%
+  of gnome-shell's time in `copy_page`) and the whole desktop stalls. The
+  `allow_import` module parameter selects the policy (0 refuse, 1 accept, 2
+  accept only system memory, the default) and is writable at runtime.
 - **Damage lands in the shadow frame, never in a chain of URB buffers.**
   `fl2000_stream_compress()` converts only the damaged rectangle, so the pixels
   around it must come from somewhere authoritative. Seeding an outgoing buffer
