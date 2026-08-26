@@ -54,6 +54,7 @@
 #include <drm/drm_modeset_helper.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_damage_helper.h>
+#include <drm/drm_cache.h>
 
 #include "fl2000_registers.h"
 

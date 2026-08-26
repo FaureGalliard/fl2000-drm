@@ -101,6 +101,14 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
   of gnome-shell's time in `copy_page`) and the whole desktop stalls. The
   `allow_import` module parameter selects the policy (0 refuse, 1 accept, 2
   accept only system memory, the default) and is writable at runtime.
+- **Read I/O memory with streaming loads, cached RAM with a plain memcpy.**
+  The primary GPU's VRAM is mapped write-combining, where `memcpy_fromio()`
+  costs one partial cache-line transaction per access (~100 MB/s, a latency
+  limit, not a bandwidth one). `drm_memcpy_from_wc()` uses MOVNTDQA to pull a
+  whole line at a time. It only helps on I/O memory — a non-temporal load from
+  cached RAM is worse than a plain memcpy — so `fl2000_read_span()` chooses per
+  source. Spans are aligned to 4 source pixels because the fast path needs
+  16 bytes.
 - **The send path must never wait for a conversion.** `fl2000_stream_compress()`
   holds `shadow_lock` for as long as one conversion takes — ~88 ms when the
   source is the primary GPU's VRAM. `fl2000_stream_build()` therefore uses

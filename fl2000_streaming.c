@@ -35,6 +35,13 @@ static bool full_frame;
 module_param(full_frame, bool, 0644);
 MODULE_PARM_DESC(full_frame, "Ignore damage clips and convert the whole frame");
 
+/* Read an I/O-memory source with streaming loads. Writable at runtime so the
+ * two read paths can be compared without a reboot
+ */
+static bool fast_wc = true;
+module_param(fast_wc, bool, 0644);
+MODULE_PARM_DESC(fast_wc, "Use streaming loads (MOVNTDQA) to read I/O memory sources");
+
 bool fl2000_stream_full_frame(void)
 {
 	return READ_ONCE(full_frame);
@@ -669,6 +676,35 @@ static void fl2000_xrgb888_to_rgb565_line(u16 *dbuf, u32 *sbuf, u32 x_start, u32
 	}
 }
 
+/* Pull one span of source pixels into the cached line buffer.
+ *
+ * When the compositor hands us its own scanout buffer the source is the
+ * primary GPU's VRAM, mapped write-combining. An ordinary memcpy_fromio()
+ * reads that at ~100 MB/s - not a bandwidth limit but a latency one, since
+ * every access is a partial cache-line transaction over PCIe, and it puts a
+ * hard ~12 fps ceiling on the whole display.
+ *
+ * MOVNTDQA (streaming load) exists for exactly this case: it fills a whole
+ * 64-byte line into a streaming buffer in one go. drm_memcpy_from_wc() uses it
+ * where the CPU supports it and falls back on its own otherwise. It only pays
+ * off on I/O memory - on ordinary cached RAM a non-temporal load is worse than
+ * a plain memcpy - so the choice is made per source.
+ */
+static void fl2000_read_span(struct fl2000_stream *stream, const struct iosys_map *src_map,
+			     size_t offset, size_t len)
+{
+	struct iosys_map dst = IOSYS_MAP_INIT_VADDR(stream->line_buf);
+	struct iosys_map src = *src_map;
+
+	if (!src_map->is_iomem || !READ_ONCE(fast_wc)) {
+		iosys_map_memcpy_from(stream->line_buf, src_map, offset, len);
+		return;
+	}
+
+	iosys_map_incr(&src, offset);
+	drm_memcpy_from_wc(&dst, &src, len);
+}
+
 /* Convert one damaged region of the source framebuffer into the shadow frame.
  *
  * Reading the source used to be the expensive part by a wide margin, because
@@ -708,6 +744,13 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 	if (!stream->shadow || width != stream->width || height != stream->height)
 		return;
 
+	/* Streaming loads need 16-byte alignment, which is 4 source pixels; the
+	 * pitch is already a multiple of that. Widening the span converts a few
+	 * pixels twice, which is free next to losing the fast path
+	 */
+	x_start &= ~3U;
+	x_end = min(ALIGN(x_end, 4), width);
+
 	dst_line_len = width * stream->bytes_pix;
 	dst = stream->shadow + (size_t)y_start * dst_line_len;
 	span = (x_end - x_start) * sizeof(u32);
@@ -720,8 +763,8 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 		 * iosys_map_memcpy_from() also does the right thing when the
 		 * framebuffer is I/O memory rather than system RAM
 		 */
-		iosys_map_memcpy_from(stream->line_buf, src_map,
-				      (size_t)y * pitch + (size_t)x_start * sizeof(u32), span);
+		fl2000_read_span(stream, src_map,
+				 (size_t)y * pitch + (size_t)x_start * sizeof(u32), span);
 
 		switch (stream->bytes_pix) {
 		case 2:
