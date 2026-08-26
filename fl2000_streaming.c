@@ -86,6 +86,11 @@ struct fl2000_stream {
 	 * invalidates the desktop content a buffer already holds
 	 */
 	u32 cursor_seq;
+	/* The buffer that carries the most recent content. Only the send path
+	 * ever writes a buffer, and never one that is in flight, so this can be
+	 * read and copied from without a lock
+	 */
+	struct fl2000_stream_buf *newest_sb;
 	/* Cursor sprite in ARGB8888, blended on the way out. Deliberately kept
 	 * OUT of the shadow: the pointer then moves without touching the
 	 * source framebuffer at all
@@ -240,6 +245,9 @@ static void fl2000_stream_put_buffers(struct fl2000_stream *stream)
 		list_del(&cur_sb->list);
 		fl2000_free_sb(cur_sb);
 	}
+
+	/* These are gone; the send path must not copy from one of them */
+	stream->newest_sb = NULL;
 }
 
 static int fl2000_stream_get_buffers(struct fl2000_stream *stream, unsigned int size)
@@ -477,12 +485,35 @@ static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stre
 	 * would tear
 	 */
 	if (!mutex_trylock(&stream->shadow_lock)) {
+		struct fl2000_stream_buf *newest = stream->newest_sb;
+
 		atomic_inc(&stream->stalled);
+
+		/* Resending this buffer as it stands is only safe if it is not
+		 * OLDER than what already went out. With one conversion per
+		 * ~88 ms and a send every 17 ms, buffers sit at different
+		 * generations, and round-robin then walks the monitor
+		 * backwards in time: the pointer appears in two places at
+		 * once and a dragged window judders. Catch up from whichever
+		 * buffer holds the newest content instead - a few
+		 * milliseconds of cached memcpy, and the sequence stays
+		 * monotonic
+		 */
+		if (newest && newest != sb &&
+		    (sb->seq != newest->seq || sb->cursor_seq != newest->cursor_seq)) {
+			memcpy(sb->vaddr, newest->vaddr, stream->buf_size);
+			sb->seq = newest->seq;
+			sb->cursor_seq = newest->cursor_seq;
+			sb->cursor_rect = newest->cursor_rect;
+		}
+
 		return;
 	}
 
-	if (!stream->shadow)
-		goto out;
+	if (!stream->shadow) {
+		mutex_unlock(&stream->shadow_lock);
+		return;
+	}
 
 	if (sb->seq != stream->shadow_seq) {
 		u32 behind = stream->shadow_seq - sb->seq;
@@ -515,6 +546,7 @@ static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stre
 	sb->cursor_seq = stream->cursor_seq;
 
 out:
+	stream->newest_sb = sb;
 	mutex_unlock(&stream->shadow_lock);
 }
 
