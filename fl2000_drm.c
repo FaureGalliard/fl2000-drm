@@ -189,7 +189,7 @@ enum fl2000_import_policy {
 	FL2000_IMPORT_SYSTEM = 2,	/* accept only those backed by system RAM */
 };
 
-static int allow_import = FL2000_IMPORT_SYSTEM;
+static int allow_import = FL2000_IMPORT_ALWAYS;
 module_param(allow_import, int, 0644);
 MODULE_PARM_DESC(allow_import,
 		 "Imported framebuffers: 0 refuse, 1 accept, 2 accept only system memory");
@@ -209,12 +209,14 @@ MODULE_PARM_DESC(allow_import,
  * saturates and TTM starts evicting buffers with the CPU (89% of gnome-shell's
  * time in copy_page). That starves the whole desktop, not just this output.
  *
- * So decide per buffer instead of by category: an import backed by system RAM
- * is read at memory speed and is exactly what we want, while one backed by I/O
- * memory is the slow case worth refusing. The policy is a module parameter so
- * both extremes can still be selected at runtime without a reboot, which
- * matters because the module cannot be reloaded while a compositor holds the
- * DRM device.
+ * Reading I/O memory with streaming loads then removed the reason to refuse
+ * even the VRAM case: a full 1080p frame costs ~8 ms, not ~88 ms, so accepting
+ * everything is now both the fastest and the only policy that keeps the
+ * compositor off its leaking path. Hence the default. The stricter policies
+ * remain selectable, because a machine whose CPU lacks the streaming-load path
+ * would still be reading VRAM the slow way, and because being able to compare
+ * them at runtime is worth keeping - the module cannot be reloaded while a
+ * compositor holds the DRM device.
  */
 static bool fl2000_import_is_system_memory(struct drm_gem_object *obj)
 {

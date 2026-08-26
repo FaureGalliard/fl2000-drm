@@ -99,8 +99,10 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
   allocates per frame and never gives the memory back — measured at ~1.7 GB/min
   of amdgpu GTT while frames are produced, until TTM evicts with the CPU (89%
   of gnome-shell's time in `copy_page`) and the whole desktop stalls. The
-  `allow_import` module parameter selects the policy (0 refuse, 1 accept, 2
-  accept only system memory, the default) and is writable at runtime.
+  `allow_import` module parameter selects the policy (0 refuse, 1 accept — the
+  default — 2 accept only system memory) and is writable at runtime. Accepting
+  everything became the right default once streaming loads made a VRAM frame
+  cost ~8 ms instead of ~88 ms.
 - **Read I/O memory with streaming loads, cached RAM with a plain memcpy.**
   The primary GPU's VRAM is mapped write-combining, where `memcpy_fromio()`
   costs one partial cache-line transaction per access (~100 MB/s, a latency
