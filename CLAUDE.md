@@ -143,12 +143,20 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
    the frame supply, `sent/s` the link rate, `conv` our own cost. The
    `full_frame` module parameter (writable at runtime, no reboot needed)
    converts the whole frame regardless of damage clips.
-4. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
+4. **Disabling and re-enabling the output leaves the monitor black.** Observed
+   26 Aug 2026: turning the display off in GNOME Settings and back on logged a
+   clean `it66121_bridge_disable`, a full re-programme (`Vblank period: 16685
+   us`) and `it66121_bridge_enable`, and the stream kept running at 59 sent/s
+   with 0 errors and real frames arriving — but the monitor never re-synced.
+   Everything on the driver's side looks right, so suspect what the re-enable
+   does *not* redo. DPMS off/on is ordinary behaviour and this must work before
+   upstreaming.
+5. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
    costs ~500 ms of timeouts before the direct path runs, and it is kept because
    other board wirings may need it).
-5. `sysfs` `edid` file has read empty while the connector property blob was
+6. `sysfs` `edid` file has read empty while the connector property blob was
    populated. Unexplained, cosmetic so far.
-6. Upstreaming leftovers: `checkpatch.pl --strict`, the `BUG_ON()`s, and
+7. Upstreaming leftovers: `checkpatch.pl --strict`, the `BUG_ON()`s, and
    `drm_device.dev_private` (deprecated).
 
 ## Workflow notes
