@@ -11,20 +11,19 @@ theories were tested and rejected. It will save you from re-deriving it.
 ## Current status (August 2026)
 
 The display **works end-to-end**: EDID, modeset, PLL, USB streaming and HDMI
-output all function, and GNOME renders the desktop on the external monitor at
-1920x1080.
+output all function, GNOME renders the desktop at 1920x1080, and the cursor is
+visible on the external screen.
 
-The IRQ-starvation fix (`fix: don't hold the IRQ-disabled lock during
-framebuffer copies`) is **verified on hardware**: the 10:45 boot ran the display
-for six minutes with zero amdgpu `Fence fallback timer expired` messages, and
-the desktop-wide lag is gone.
+Verified on hardware: the IRQ-starvation fix, the hrtimer vblank source, the
+rejection of imported framebuffers (conversion dropped from 81 ms to 9.6 ms per
+full frame), and the driver's own CRTC/planes/encoder with a cursor plane.
 
-The unplug no longer kills the machine either — the 11:11 boot survived it. What
-that boot did show is a 122 s hung task on `usb_hub_wq` after the unplug, and a
-display that was still slow with a cursor that lagged or never appeared. Both
-turned out to be the **same** root cause: vblank was being driven from URB
-completions. That is now an hrtimer; the change **compiles but is not yet
-verified on hardware**. See "Open issues".
+**The remaining problem is throughput, and it is not in this driver.** A
+continuous window drag measures `8 rendered/s` with `conv 4000 us` — about 3% of
+one core. The other ~120 ms per frame is spent inside gnome-shell. Trails behind
+a quickly dragged window are a symptom of that low frame supply, not of damage
+tracking: mutter frequently reports full-frame damage anyway, and the
+`full_frame` module parameter changed nothing. See "Open issues".
 
 ## Environment
 
@@ -121,21 +120,36 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
 
 ## Open issues
 
-1. **Verify the vblank rework on hardware** (highest priority). The unplug no
-   longer kills the machine (confirmed 11:11 boot) but still produced a 122 s
-   hung task on `usb_hub_wq`, and the display was still slow with a laggy
-   cursor. Both had the same root cause, now fixed. Success looks like: a
-   responsive cursor on the external screen, no `flip_done timed out` /
-   `vblank wait timed out`, and an unplug with no hung-task splat.
-2. **Read the new `Stream:` log line before theorising about speed.** The
-   driver now reports achieved fps, MB/s and dropped frames every 5 s. If it is
-   still slow, that line says whether the link is the limit (MB/s far below the
-   296 MB/s the mode needs) or the frame supply is (high `dropped`).
-3. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
+1. **~8 fps ceiling, and it is the compositor's copy** (highest priority).
+   Every pixel path across PCIe in the slow direction costs about the same:
+   accepting the compositor's imported dma-buf meant *we* read amdgpu VRAM
+   uncached (~104 MB/s, ~12 fps, no cursor); rejecting it means *mutter* does a
+   CPU copy into our shmem dumb buffer (~8 fps, cursor works). Rejecting is the
+   better trade, but it moved the bottleneck rather than removing it. mutter
+   cannot use its accelerated path because a USB display driver has no render
+   node — at startup it logs `Failed to initialize accelerated iGPU/dGPU
+   framebuffer sharing: Not hardware accelerated`. Next step is a `perf` profile
+   of gnome-shell during a drag, to see whether those 120 ms are the readback
+   itself or a per-frame failed path. This is a known-hard problem for USB
+   display adapters under Wayland; DisplayLink solves it with a userspace
+   daemon, not in the kernel.
+2. **`amdgpu ... bind failed` is new.** Zero occurrences before the `fb_create`
+   change, 240 in the boot after it, in bursts during a drag. If mutter is
+   retrying a path that fails every frame, that could be the 120 ms — and unlike
+   the readback, it would be ours to fix, likely by accepting imported buffers
+   selectively (those whose mapping is system memory rather than I/O memory)
+   instead of rejecting all of them.
+3. **Read the `Stream:` line before theorising about speed.** `rendered/s` is
+   the frame supply, `sent/s` the link rate, `conv` our own cost. The
+   `full_frame` module parameter (writable at runtime, no reboot needed)
+   converts the whole frame regardless of damage clips.
+4. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
    costs ~500 ms of timeouts before the direct path runs, and it is kept because
    other board wirings may need it).
-4. `sysfs` `edid` file has read empty while the connector property blob was
+5. `sysfs` `edid` file has read empty while the connector property blob was
    populated. Unexplained, cosmetic so far.
+6. Upstreaming leftovers: `checkpatch.pl --strict`, the `BUG_ON()`s, and
+   `drm_device.dev_private` (deprecated).
 
 ## Workflow notes
 
