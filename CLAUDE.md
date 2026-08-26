@@ -101,6 +101,12 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
   of gnome-shell's time in `copy_page`) and the whole desktop stalls. The
   `allow_import` module parameter selects the policy (0 refuse, 1 accept, 2
   accept only system memory, the default) and is writable at runtime.
+- **The send path must never wait for a conversion.** `fl2000_stream_compress()`
+  holds `shadow_lock` for as long as one conversion takes — ~88 ms when the
+  source is the primary GPU's VRAM. `fl2000_stream_build()` therefore uses
+  `mutex_trylock()` and resends the buffer as it stands: blocking there stops
+  URB submission for that whole time, `sent/s` falls from 60 to 49 and the
+  monitor visibly blinks. Same lesson as `list_lock`, one lock later.
 - **Damage lands in the shadow frame, never in a chain of URB buffers.**
   `fl2000_stream_compress()` converts only the damaged rectangle, so the pixels
   around it must come from somewhere authoritative. Seeding an outgoing buffer

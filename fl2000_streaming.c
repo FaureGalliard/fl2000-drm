@@ -121,9 +121,10 @@ struct fl2000_stream {
  *  rendered - times the compositor actually handed us a new frame. THIS is the
  *             number that matches what the eye sees; 'sent' stays at the link
  *             rate even when the same image is being resent forever.
- *  stalled  - sends that found no free buffer and had to wait. No update is
- *             lost when this happens: damage lives in the shadow frame, not in
- *             the buffer pool, so a stall only delays the next send.
+ *  stalled  - sends that could not use the shadow: either no buffer was free,
+ *             or a conversion held it. No update is lost when this happens -
+ *             damage lives in the shadow, not in the buffer pool - the frame
+ *             that goes out is just one generation older.
  *  map      - time in drm_gem_fb_vmap() alone.
  *  conv     - time converting pixels, and the average damaged area that cost
  *             covered. This tracks the damage area, not the frame size.
@@ -464,10 +465,24 @@ static void fl2000_copy_rect(struct fl2000_stream *stream, void *dst, const stru
  */
 static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stream_buf *sb)
 {
-	guard(mutex)(&stream->shadow_lock);
+	/* NEVER block here. fl2000_stream_compress() holds this mutex for as
+	 * long as one conversion takes, and that is ~88 ms when the source is
+	 * the primary GPU's VRAM. Waiting for it stops URB submission dead for
+	 * that whole time: 'sent/s' drops from 60 to 49, the device runs out
+	 * of data and the monitor visibly blinks.
+	 *
+	 * A frame being converted is not ready to send anyway, so give up the
+	 * turn and resend what this buffer already holds - a complete, slightly
+	 * older frame. That also rules out copying a shadow mid-write, which
+	 * would tear
+	 */
+	if (!mutex_trylock(&stream->shadow_lock)) {
+		atomic_inc(&stream->stalled);
+		return;
+	}
 
 	if (!stream->shadow)
-		return;
+		goto out;
 
 	if (sb->seq != stream->shadow_seq) {
 		u32 behind = stream->shadow_seq - sb->seq;
@@ -492,12 +507,15 @@ static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stre
 	}
 
 	if (sb->cursor_seq == stream->cursor_seq)
-		return;
+		goto out;
 
 	/* Lift the old cursor by restoring the desktop underneath it */
 	fl2000_copy_rect(stream, sb->vaddr, &sb->cursor_rect);
 	fl2000_blend_cursor(stream, sb->vaddr, &sb->cursor_rect);
 	sb->cursor_seq = stream->cursor_seq;
+
+out:
+	mutex_unlock(&stream->shadow_lock);
 }
 
 /* TODO: convert to tasklet */
