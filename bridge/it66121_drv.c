@@ -511,8 +511,9 @@ static int it66121_connector_get_modes(struct drm_connector *connector)
 		if (!priv->drm_edid) {
 			dev_info(&priv->client->dev,
 				 "EDID FIFO read failed, trying direct DDC read");
-			priv->drm_edid = drm_edid_read_custom(
-				connector, it66121_get_edid_block_direct, priv);
+			priv->drm_edid = drm_edid_read_custom(connector,
+							      it66121_get_edid_block_direct,
+							      priv);
 		}
 
 		drm_edid_connector_update(connector, priv->drm_edid);
@@ -603,7 +604,7 @@ static const struct component_ops it66121_component_ops = {
 
 /* TODO: rewrite register access properly, add error processing */
 static int it66121_bridge_attach(struct drm_bridge *bridge, struct drm_encoder *encoder,
-				  enum drm_bridge_attach_flags flags)
+				 enum drm_bridge_attach_flags flags)
 {
 	int ret;
 	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
@@ -1029,5 +1030,3 @@ struct i2c_client *it66121_create(struct i2c_adapter *adapter)
 
 	return client;
 }
-EXPORT_SYMBOL(it66121_create);
-EXPORT_SYMBOL(it66121_destroy);

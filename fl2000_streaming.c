@@ -109,6 +109,10 @@ struct fl2000_stream {
 	int cursor_y;
 	struct work_struct work;
 	struct workqueue_struct *work_queue;
+	/* A COUNTING semaphore, not a wakeup: its value is how many URBs we are
+	 * still allowed to have in flight, and only completions replenish it.
+	 * checkpatch suggests a completion here; a completion cannot count
+	 */
 	struct semaphore work_sem;
 	bool enabled;
 	struct usb_anchor anchor;
@@ -262,7 +266,12 @@ static int fl2000_stream_get_buffers(struct fl2000_stream *stream, unsigned int 
 	int ret;
 	struct fl2000_stream_buf *cur_sb;
 
-	BUG_ON(!list_empty(&stream->render_list));
+	/* The caller is expected to have released the previous set. Recover
+	 * rather than die: leaking the old buffers would be worse than the
+	 * mode change failing
+	 */
+	if (WARN_ON(!list_empty(&stream->render_list)))
+		fl2000_stream_put_buffers(stream);
 
 	for (int i = 0; i < FL2000_SB_NUM; i++) {
 		cur_sb = fl2000_alloc_sb(size);
@@ -892,7 +901,11 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 
 int fl2000_stream_enable(struct fl2000_stream *stream)
 {
-	BUG_ON(list_empty(&stream->render_list));
+	/* Without buffers there is nothing to submit and the worker would spin
+	 * on an empty pool forever
+	 */
+	if (WARN_ON(list_empty(&stream->render_list)))
+		return -ENODEV;
 
 	sema_init(&stream->work_sem, 0);
 	stream->enabled = true;
@@ -983,7 +996,6 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev, struct dr
 	/* One scanline of source pixels, sized for the widest mode we advertise */
 	stream->line_buf = kmalloc_array(FL2000_MAX_LINE_PIXELS, sizeof(u32), GFP_KERNEL);
 	if (!stream->line_buf) {
-		dev_err(&usb_dev->dev, "Cannot allocate line buffer");
 		devres_release(&usb_dev->dev, fl2000_stream_release, NULL, NULL);
 		return ERR_PTR(-ENOMEM);
 	}
@@ -994,7 +1006,6 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev, struct dr
 	stream->cursor_argb = kmalloc_array(FL2000_CURSOR_MAX * FL2000_CURSOR_MAX, sizeof(u32),
 					    GFP_KERNEL);
 	if (!stream->cursor_argb) {
-		dev_err(&usb_dev->dev, "Cannot allocate cursor buffer");
 		devres_release(&usb_dev->dev, fl2000_stream_release, NULL, NULL);
 		return ERR_PTR(-ENOMEM);
 	}

@@ -176,8 +176,22 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
    other board wirings may need it).
 6. `sysfs` `edid` file has read empty while the connector property blob was
    populated. Unexplained, cosmetic so far.
-7. Upstreaming leftovers: `checkpatch.pl --strict`, the `BUG_ON()`s, and
-   `drm_device.dev_private` (deprecated).
+7. **Upstreaming: `checkpatch.pl --strict` is down to 7 findings, all
+   deliberate.** Do not "fix" them without reading this first:
+   - `bInterfaceNumber` / `bInterval` CamelCase — USB descriptor field names
+     from the specification. Renaming them would be worse.
+   - two "consider using a completion" — `work_sem` is a *counting* semaphore
+     holding the pipeline depth, replenished only by URB completions. A
+     completion cannot count, and this is a documented invariant.
+   - three `kmalloc_obj`/`kzalloc_obj` — the idiom postdates 6.16, the minimum
+     this fork supports. Convert them when the patch is actually posted, not
+     before.
+
+   Already done: `drm_device.dev_private` replaced by `to_fl2000_drm_if()`
+   (container_of on the embedded `drm_device`), both `BUG_ON()`s turned into
+   `WARN_ON()` plus recovery, redundant out-of-memory messages dropped, and the
+   `EXPORT_SYMBOL()`s removed from `it66121_drv.c` — it links into `fl2000.ko`,
+   so nothing was ever importing them.
 
 ## Workflow notes
 

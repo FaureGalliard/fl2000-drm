@@ -125,6 +125,15 @@ struct fl2000_drm_if {
 	bool src_reported;
 };
 
+/* drm_device is embedded in our own structure, so it can always be recovered
+ * from a drm_device pointer. drm_device.dev_private is deprecated for exactly
+ * this reason: it is a second, unchecked way of saying the same thing
+ */
+static inline struct fl2000_drm_if *to_fl2000_drm_if(struct drm_device *drm)
+{
+	return container_of(drm, struct fl2000_drm_if, drm);
+}
+
 /* Default until the first mode set: 60 Hz */
 #define FL2000_VBLANK_PERIOD_DEFAULT (NSEC_PER_SEC / 60)
 
@@ -400,7 +409,7 @@ static enum drm_mode_status fl2000_crtc_mode_valid(struct drm_crtc *crtc,
 	struct drm_device *drm = crtc->dev;
 	struct drm_display_mode adjusted_mode;
 	struct fl2000_pll pll;
-	struct fl2000_drm_if *drm_if = drm->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(drm);
 	struct usb_device *usb_dev = drm_if->usb_dev;
 
 	/* Get PLL configuration and check if mode adjustments needed */
@@ -416,7 +425,7 @@ static enum drm_mode_status fl2000_crtc_mode_valid(struct drm_crtc *crtc,
 static void fl2000_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
 	struct drm_device *drm = crtc->dev;
-	struct fl2000_drm_if *drm_if = drm->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(drm);
 
 	UNUSED(state);
 
@@ -430,7 +439,7 @@ static void fl2000_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_s
 static void fl2000_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
 	struct drm_device *drm = crtc->dev;
-	struct fl2000_drm_if *drm_if = drm->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(drm);
 
 	UNUSED(state);
 
@@ -450,12 +459,11 @@ static void fb2000_dirty(struct drm_framebuffer *fb, struct drm_rect *rect)
 	int ret;
 	int idx;
 	struct drm_device *drm = fb->dev;
-	struct fl2000_drm_if *drm_if = drm->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(drm);
 	struct iosys_map map[DRM_FORMAT_MAX_PLANES];
 	struct iosys_map data[DRM_FORMAT_MAX_PLANES];
 	ktime_t start;
 	unsigned int map_us;
-
 
 	if (!drm_dev_enter(fb->dev, &idx)) {
 		dev_err(drm->dev, "DRM enter failed!");
@@ -560,7 +568,7 @@ static void fl2000_cursor_atomic_update(struct drm_plane *plane, struct drm_atom
 	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(state, plane);
 	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
 	struct drm_framebuffer *fb = new_state->fb;
-	struct fl2000_drm_if *drm_if = plane->dev->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(plane->dev);
 	struct iosys_map map[DRM_FORMAT_MAX_PLANES];
 	struct iosys_map data[DRM_FORMAT_MAX_PLANES];
 	u32 *sprite;
@@ -698,7 +706,7 @@ static void fl2000_output_mode_set(struct drm_encoder *encoder, struct drm_displ
 				   struct drm_display_mode *adjusted_mode)
 {
 	struct drm_device *drm = encoder->dev;
-	struct fl2000_drm_if *drm_if = drm->dev_private;
+	struct fl2000_drm_if *drm_if = to_fl2000_drm_if(drm);
 	struct usb_device *usb_dev = drm_if->usb_dev;
 	struct fl2000_timings timings;
 	struct fl2000_pll pll;
@@ -823,7 +831,6 @@ int fl2000_drm_bind(struct device *master)
 	}
 	drm = &drm_if->drm;
 	drm_if->usb_dev = usb_dev;
-	drm->dev_private = drm_if;
 
 	drm_if->vblank_period = FL2000_VBLANK_PERIOD_DEFAULT;
 	hrtimer_setup(&drm_if->vblank_timer, fl2000_vblank_timer, CLOCK_MONOTONIC,
