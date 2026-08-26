@@ -163,14 +163,14 @@ leave it unplugged ~10 s first and verify with `lsusb -d 1d5c:2000`.
    the frame supply, `sent/s` the link rate, `conv` our own cost. The
    `full_frame` module parameter (writable at runtime, no reboot needed)
    converts the whole frame regardless of damage clips.
-4. **Disabling and re-enabling the output leaves the monitor black.** Observed
-   26 Aug 2026: turning the display off in GNOME Settings and back on logged a
-   clean `it66121_bridge_disable`, a full re-programme (`Vblank period: 16685
-   us`) and `it66121_bridge_enable`, and the stream kept running at 59 sent/s
-   with 0 errors and real frames arriving — but the monitor never re-synced.
-   Everything on the driver's side looks right, so suspect what the re-enable
-   does *not* redo. DPMS off/on is ordinary behaviour and this must work before
-   upstreaming.
+4. **A black monitor after enabling the output was seen on 26 Aug 2026 and is
+   gone.** It happened both at login and after a disable/enable cycle, and only
+   a power cycle of the monitor itself brought the picture back — while the
+   driver logged a clean disable, a full re-programme and enable, and kept
+   streaming at 59 sent/s with real frames. It stopped happening once the
+   compositor's memory leak was fixed, so it was most likely a symptom of a
+   session that was thrashing, not of the modeset. Recorded because if it comes
+   back, the driver side has already been ruled out once.
 5. The IT66121 EDID FIFO path never succeeds on this hardware (harmless: it
    costs ~500 ms of timeouts before the direct path runs, and it is kept because
    other board wirings may need it).
