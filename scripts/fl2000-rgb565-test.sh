@@ -44,8 +44,13 @@ trap restore EXIT
 exec > >(tee "$LOG") 2>&1
 
 echo "=== $(date), kernel $(uname -r), commit $(git -C "$REPO" log -1 --format=%h 2>/dev/null)"
+VT=$(cat /sys/class/tty/tty0/active)
 systemctl stop gdm
 sleep 3
+# gdm leaves on its own console when it stops: come back, or the questions cannot be seen or answered
+echo "console: $VT before stopping gdm, $(cat /sys/class/tty/tty0/active) after"
+chvt "${VT#tty}"
+sleep 1
 
 if ! rmmod fl2000; then
 	echo "cannot unload the module: something still uses it"
@@ -87,9 +92,9 @@ show() {
 	echo "PXCLK $pxclk, VGA565_MODE bit: $(( (pxclk >> 6) & 1 )), STATUS $(reg 0x8000)"
 
 	echo "$1: what is on the external monitor?"
-	read -r -n 1 -p "  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: " answer < /dev/tty
+	read -r -n 1 -t 60 -p "  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: " answer < /dev/tty
 	echo
-	echo "answer for $1: $answer"
+	echo "answer for $1: ${answer:-none in 60 s}"
 
 	dmesg | grep 'Stream:' | tail -1 | sed 's/^.*Stream:/Stream:/'
 
