@@ -1,0 +1,40 @@
+=== Fri Nov  6 01:45:51 PM -05 2026, kernel 7.2.11-arch1-1, commit fdf1fc9
+console: tty3 before stopping gdm, tty1 after
+srcversion E06EEC7AE6685C727C00BE5
+  formats: XR24 RG16
+39	38	connected	HDMI-A-2       	480x270		13	38
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync; type: driver
+
+=== XR24: wait, the question comes in a few seconds
+PXCLK 0x0010039c, VGA565_MODE bit: 0, STATUS 0x380a5ec1
+XR24: what is on the external monitor?
+  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: 
+answer for XR24: b
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+
+=== RG16: wait, the question comes in a few seconds
+PXCLK 0x001003dc, VGA565_MODE bit: 1, STATUS 0x380a62c1
+RG16: what is on the external monitor?
+  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: 
+answer for RG16: b
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+
+=== XR24: wait, the question comes in a few seconds
+PXCLK 0x0010039c, VGA565_MODE bit: 0, STATUS 0x380a66c1
+XR24: what is on the external monitor?
+  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: 
+answer for XR24: b
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+
+=== AR30 must be refused
+failed to add fb (1920x1080): Invalid argument
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+
+=== kernel complaints
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-rgb565-13_45.log
