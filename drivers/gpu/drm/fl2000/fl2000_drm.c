@@ -364,8 +364,11 @@ static int fl2000_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_
 }
 
 /*
- * Only the damaged rectangle is converted, into the stream's shadow frame,
- * which is the one persistent copy every outgoing buffer is built from.
+ * Only the damaged rectangles are converted, into the stream's shadow frame,
+ * which is the one persistent copy every outgoing buffer is built from. One by
+ * one rather than their bounding box: damage in two opposite corners would cost
+ * a whole frame, and a compositor copying into a rotation of buffers (Mutter
+ * 51.1) only keeps the damage current.
  */
 static void fl2000_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
 {
@@ -374,15 +377,14 @@ static void fl2000_plane_atomic_update(struct drm_plane *plane, struct drm_atomi
 	struct drm_shadow_plane_state *shadow_plane_state = to_drm_shadow_plane_state(plane_state);
 	struct fl2000_device *fdev = to_fl2000_device(plane->dev);
 	struct drm_framebuffer *fb = plane_state->fb;
+	struct drm_atomic_helper_damage_iter iter;
 	struct drm_rect damage, src;
+	unsigned int damage_px = 0;
 	ktime_t start;
 	int idx;
 
 	if (!fb)
 		return; /* plane is disabled */
-
-	if (!drm_atomic_helper_damage_merged(old_plane_state, plane_state, &damage))
-		return;
 
 	if (drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE))
 		return;
@@ -390,12 +392,17 @@ static void fl2000_plane_atomic_update(struct drm_plane *plane, struct drm_atomi
 	if (drm_dev_enter(plane->dev, &idx)) {
 		start = ktime_get();
 		drm_rect_fp_to_int(&src, &plane_state->src);
-		fl2000_stream_compress(fdev->stream, &shadow_plane_state->data[0],
-				       drm_gem_is_imported(fb->obj[0]), fb->pitches[0], &src,
-				       &damage);
-		fl2000_stream_note_render(fdev->stream,
-					  (unsigned int)ktime_us_delta(ktime_get(), start),
-					  drm_rect_width(&damage) * drm_rect_height(&damage));
+		drm_atomic_helper_damage_iter_init(&iter, old_plane_state, plane_state);
+		drm_atomic_for_each_plane_damage(&iter, &damage) {
+			fl2000_stream_compress(fdev->stream, &shadow_plane_state->data[0],
+					       drm_gem_is_imported(fb->obj[0]), fb->pitches[0],
+					       &src, &damage);
+			damage_px += drm_rect_width(&damage) * drm_rect_height(&damage);
+		}
+		if (damage_px)
+			fl2000_stream_note_render(fdev->stream,
+						  (unsigned int)ktime_us_delta(ktime_get(), start),
+						  damage_px);
 		drm_dev_exit(idx);
 	}
 

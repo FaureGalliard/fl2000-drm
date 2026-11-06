@@ -118,6 +118,7 @@ static u8 *ref_convert(const u32 *src, u32 w, u32 h, u32 bpp)
 static int fail(const char *what, u32 w, u32 h, u32 bpp, size_t at)
 {
 	printf("FAIL %s: %ux%u bpp %u, first difference at byte %zu\n", what, w, h, bpp, at);
+	fflush(stdout);
 	return 1;
 }
 
@@ -244,6 +245,13 @@ static int test_compress(u32 w, u32 h, u32 bpp, bool wc)
 		for (u32 x = 0; x < w; x++)
 			frame[(size_t)y * w + x] = from_fb(PIX(sx + x, sy + y), bpp);
 	want = ref_convert(frame, w, h, bpp);
+
+	/* Outside the damage the framebuffer may be stale: not a pixel of that may be read */
+	for (u32 y = 0; y < fb_h; y++)
+		for (u32 x = 0; x < fb_w; x++)
+			if ((int)x < clip.x1 || (int)x >= clip.x2 || (int)y < clip.y1 || (int)y >= clip.y2)
+				for (u32 b = 0; b < cpp; b++)
+					PIX(x, y)[b] = rnd();
 
 	fl2000_stream_compress(&st, &map, wc, pitch, &src, &clip);
 

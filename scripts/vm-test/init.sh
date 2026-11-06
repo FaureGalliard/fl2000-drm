@@ -112,6 +112,11 @@ basic() {
 		python3 -I $T/verify_frame.py /run/frame.bin 800 600 37 21 3 $1 $2 $3 $4 && pass "damage clip $r" || fail "damage clip $r"
 		wait $S
 	done
+	$T/fl2000-t stale $(card) 800 600 101 80 140 110 603 401 650 430 4 & S=$!
+	sleep 3
+	ctl dump /run/frame.bin; sleep 0.5
+	python3 -I $T/verify_frame.py /run/frame.bin 800 600 0 0 3 101 80 140 110 603 401 650 430 && pass "two damage clips on a stale framebuffer" || fail "two damage clips on a stale framebuffer"
+	wait $S
 	scan T09
 
 	say "T07 I2C adapter validation through i2c-dev"
@@ -462,6 +467,19 @@ leaks() {
 	echo scan > /sys/kernel/debug/kmemleak; sleep 7; echo scan > /sys/kernel/debug/kmemleak
 	cat /sys/kernel/debug/kmemleak | grep -c unreferenced
 	cat /sys/kernel/debug/kmemleak | head -60
+}
+
+stale() {
+	load
+	emu_start
+	wait_card || fail "no device"
+	sleep 2
+	$T/fl2000-t stale $(card) 800 600 101 80 140 110 603 401 650 430 4 & S=$!
+	sleep 3
+	ctl dump /run/frame.bin; sleep 0.5
+	python3 -I $T/verify_frame.py /run/frame.bin 800 600 0 0 3 101 80 140 110 603 401 650 430 && pass "two damage clips on a stale framebuffer" || fail "two damage clips on a stale framebuffer"
+	wait $S
+	scan stale
 }
 
 case $SUITE in

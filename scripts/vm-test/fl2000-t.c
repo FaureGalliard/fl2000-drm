@@ -447,6 +447,54 @@ static int cmd_damage(char **a)
 	return 0;
 }
 
+/*
+ * Damage in two places of a framebuffer that is only current there, as a compositor does that
+ * rotates through buffers and copies the newest damage: all the rest of it is stale, and white.
+ */
+static int cmd_stale(char **a)
+{
+	int w = atoi(a[0]), h = atoi(a[1]);
+	struct drm_mode_rect clips[2] = {
+		{ atoi(a[2]), atoi(a[3]), atoi(a[4]), atoi(a[5]) },
+		{ atoi(a[6]), atoi(a[7]), atoi(a[8]), atoi(a[9]) },
+	};
+	drmModeAtomicReq *req;
+	struct fbuf f, g;
+	drmModeModeInfo m;
+	uint32_t blob;
+	int ret;
+
+	if (make_fb(&f, w, h, DRM_FORMAT_XRGB8888) || make_fb(&g, w, h, DRM_FORMAT_XRGB8888))
+		return fprintf(stderr, "fb: %s\n", strerror(errno)), 2;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			f.map[(size_t)y * (f.pitch / 4) + x] = pattern(x, y);
+			g.map[(size_t)y * (g.pitch / 4) + x] = 0x00ffffff;
+		}
+	for (int i = 0; i < 2; i++)
+		for (int y = clips[i].y1; y < clips[i].y2; y++)
+			for (int x = clips[i].x1; x < clips[i].x2; x++)
+				g.map[(size_t)y * (g.pitch / 4) + x] = pattern(x + 1000, y + 1000);
+	make_mode(&m, w, h, 100000);
+	ret = commit(&m, &f, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+	if (ret)
+		return fprintf(stderr, "commit: %s\n", strerror(-ret)), 1;
+	sleep(1);
+	if (drmModeCreatePropertyBlob(fd, clips, sizeof(clips), &blob))
+		return fprintf(stderr, "blob: %s\n", strerror(errno)), 1;
+	req = drmModeAtomicAlloc();
+	drmModeAtomicAddProperty(req, plane_id, prop(plane_id, DRM_MODE_OBJECT_PLANE, "FB_ID"), g.id);
+	drmModeAtomicAddProperty(req, plane_id, prop(plane_id, DRM_MODE_OBJECT_PLANE, "FB_DAMAGE_CLIPS"), blob);
+	ret = drmModeAtomicCommit(fd, req, 0, NULL);
+	drmModeAtomicFree(req);
+	if (ret)
+		return fprintf(stderr, "flip: %s\n", strerror(errno)), 1;
+	printf("flipped to a stale framebuffer with two damage clips\n");
+	fflush(stdout);
+	sleep(atoi(a[10]));
+	return 0;
+}
+
 /* Commits as fast as they go, until the device goes away */
 static int cmd_storm(int secs)
 {
@@ -573,6 +621,8 @@ int main(int argc, char **argv)
 		return cmd_flips(atoi(argv[3]));
 	if (!strcmp(argv[1], "damage"))
 		return cmd_damage(argv + 3);
+	if (!strcmp(argv[1], "stale"))
+		return cmd_stale(argv + 3);
 	if (!strcmp(argv[1], "storm"))
 		return cmd_storm(atoi(argv[3]));
 	return 2;

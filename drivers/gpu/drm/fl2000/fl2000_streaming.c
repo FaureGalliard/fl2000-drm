@@ -597,7 +597,7 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 	u32 dst_line_len;
 	u32 x_start, x_end, y_start, y_end;
 	size_t span;
-	int x1;
+	int x1, x2;
 
 	if (!drm_rect_intersect(&rect, src))
 		return;
@@ -609,21 +609,23 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 		return;
 
 	/*
-	 * Streaming loads need 16-byte alignment. Widening the span converts a
-	 * few pixels twice, which is free next to losing the fast path.
+	 * Streaming loads need 16-byte alignment, so the read may start and end
+	 * a few pixels out of the damage. Those pixels are not converted: only
+	 * the damage is known to be current.
 	 */
 	x1 = rect.x1 & ~(line_px - 1);
 	if (x1 < src->x1)
 		x1 = rect.x1;
+	x2 = min_t(int, ALIGN(rect.x2, line_px), src->x2);
 
 	/* From here on the coordinates are those of the frame */
-	x_start = x1 - src->x1;
-	x_end = min_t(int, ALIGN(rect.x2, line_px), src->x2) - src->x1;
+	x_start = rect.x1 - src->x1;
+	x_end = rect.x2 - src->x1;
 	y_start = rect.y1 - src->y1;
 	y_end = rect.y2 - src->y1;
 
 	dst_line_len = stream->width * stream->bytes_pix;
-	span = (x_end - x_start) * src_cpp;
+	span = (x2 - x1) * src_cpp;
 
 	for (unsigned int y = y_start; y < y_end; y++) {
 		/*
@@ -637,11 +639,13 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 		switch (stream->bytes_pix) {
 		case 2:
 			fl2000_rgb565_to_frame_line(stream->shadow, (size_t)y * stream->width,
-						    (const u16 *)stream->line_buf, x_start, x_end);
+						    (const u16 *)stream->line_buf + rect.x1 - x1,
+						    x_start, x_end);
 			break;
 		case 3:
 			fl2000_xrgb8888_to_rgb888_line(stream->shadow, (size_t)y * dst_line_len,
-						       stream->line_buf, x_start, x_end);
+						       stream->line_buf + (rect.x1 - x1),
+						       x_start, x_end);
 			break;
 		default:
 			break;
