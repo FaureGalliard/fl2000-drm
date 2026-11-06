@@ -9,6 +9,8 @@
 #
 #   sudo bash scripts/fl2000-rgb565-test.sh
 #
+# Other formats, or more time to look at each: sudo HOLD=30 bash scripts/fl2000-rgb565-test.sh RG16
+#
 # The module is loaded from this tree and nothing is installed: at the end the installed module
 # is loaded again and the display manager started.
 
@@ -17,7 +19,7 @@ set -u
 
 REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
 LOG=$REPO/docs/field-test-rgb565-$(date +%H_%M).log
-HOLD=14
+HOLD=${HOLD:-14}
 
 [ -f "$REPO/fl2000.ko" ] || { echo "no fl2000.ko: run make first"; exit 1; }
 
@@ -67,9 +69,9 @@ show() {
 	dmesg | grep 'Stream:' | tail -1 | sed 's/^.*Stream:/Stream:/'
 }
 
-show XR24
-show RG16
-show XR24
+for format in ${*:-XR24 RG16 XR24}; do
+	show "$format"
+done
 
 echo
 echo "=== AR30 must be refused"
