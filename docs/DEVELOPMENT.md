@@ -376,9 +376,11 @@ and no stale buffers. That the mode decides is measured (`docs/field-test-trails
 about 20 s at 1280x720, in both runs), why is a supposition. That run was still clean with both modules,
 with only the pointer moving (about 1200 px of damage). With a terminal updating on that monitor as
 well it was clean again with both modules, in a run that leaked too (`docs/field-test-trails-17_16.log`).
-So the trails were not reproduced at home, on VGA at 1280x720, in any of the six blind runs, and that
-this is what caused them is not shown. They were seen at the office, on HDMI at 1920x1080: to try there.
-The fix stays for what is shown: the driver read pixels outside of the damage.
+So the trails were not reproduced in any of the six blind runs, on VGA at home, and that this is what
+caused them is not shown. They were seen on that same monitor that morning, in a session where the
+adapter had been replugged two minutes before. The blind runs start GNOME with it already there, which
+is one difference left, along with longer real use. The fix stays for what is shown: the driver read
+pixels outside of the damage.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
