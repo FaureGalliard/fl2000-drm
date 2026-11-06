@@ -1,0 +1,147 @@
+=== Fri Nov  6 03:57:23 PM -05 2026, kernel 7.2.11-arch1-1, commit a6e93c9
+
+=== reference: GNOME with the installed module, D0033E9BD231574B62A8D83
+  question 1, monitor of the adapter (GNOME still on it)? c = picture, b = black, g = garbled, n = no signal: 
+answer 1, GNOME still on it: c
+8004=0010039c 8008=05000672 800c=00280105 8010=02d002ee 8014=01a5001a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=08bf0000 802c=00346107 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=046d88a3 8044=28009f41 8048=7ffd0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=002be0bf 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=4b5c5460 8080=00015bf0 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 181800ff
+it66121 64: 0000001d
+it66121 68: ff003010
+it66121 c0: 08bf0000
+it66121 c4: ff0004c0
+timings   : 1280x720, total 1650x750, hstart 261, hsync 40, vstart 26, vsync 5, latency 26
+PLL       : prescaler 1, multiplier 52, divisor 7, function 3 -> VCO 520.0 MHz, pixel clock 74.286 MHz
+refresh programmed : 60.03 Hz
+refresh counted    : 59.99 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ installed module
+module base, srcversion D0033E9BD231574B62A8D83
+43	42	connected	HDMI-A-2       	520x290		12	42
+  #0 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+
+=== base, XR24: wait about 10 s
+  question 2, monitor of the adapter (base, XR24)? c = picture, b = black, g = garbled, n = no signal: 
+answer 2, base, XR24: c
+8004=0010039c 8008=05000672 800c=00280105 8010=02d002ee 8014=01a5001a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=08bf0000 802c=00346107 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=046d888c 8044=28009f41 8048=7ffd0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=000d3df6 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=51355460 8080=00014aee 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 181800ff
+it66121 64: 0000001d
+it66121 68: ff003010
+it66121 c0: 08bf0000
+it66121 c4: ff0004c0
+timings   : 1280x720, total 1650x750, hstart 261, hsync 40, vstart 26, vsync 5, latency 26
+PLL       : prescaler 1, multiplier 52, divisor 7, function 3 -> VCO 520.0 MHz, pixel clock 74.286 MHz
+refresh programmed : 60.03 Hz
+refresh counted    : 59.98 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  question 3, monitor of the adapter (base, XR24, after reading the registers)? c = picture, b = black, g = garbled, n = no signal: 
+answer 3, base, XR24, after reading the registers: c
+
+################ module of the review
+module tip, srcversion 6AFAF0D9AE3F1DB2F4E9394
+39	38	connected	HDMI-A-2       	520x290		12	38
+  #0 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+
+=== tip, XR24: wait about 10 s
+  question 4, monitor of the adapter (tip, XR24)? c = picture, b = black, g = garbled, n = no signal: 
+answer 4, tip, XR24: c
+8004=0010039c 8008=05000672 800c=00280105 8010=02d002ee 8014=01a5001a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=08bf0000 802c=00346107 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=046d887f 8044=28009f41 8048=7ffd0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004aaa3a 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=52145460 8080=00014e6a 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 181800ff
+it66121 64: 0000001d
+it66121 68: ff003010
+it66121 c0: 08bf0000
+it66121 c4: ff0004c0
+timings   : 1280x720, total 1650x750, hstart 261, hsync 40, vstart 26, vsync 5, latency 26
+PLL       : prescaler 1, multiplier 52, divisor 7, function 3 -> VCO 520.0 MHz, pixel clock 74.286 MHz
+refresh programmed : 60.03 Hz
+refresh counted    : 59.97 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  question 5, monitor of the adapter (tip, XR24, after reading the registers)? c = picture, b = black, g = garbled, n = no signal: 
+answer 5, tip, XR24, after reading the registers: c
+
+=== tip, RG16: wait about 10 s
+  question 6, monitor of the adapter (tip, RG16)? c = picture, b = black, g = garbled, n = no signal: 
+answer 6, tip, RG16: c
+8004=001003dc 8008=05000672 800c=00280105 8010=02d002ee 8014=01a5001a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=08bf0000 802c=00346107 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=046d887c 8044=28009f41 8048=7ffe0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=00e7249f 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=369b3840 8080=0001bf60 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 181800ff
+it66121 64: 0000001d
+it66121 68: ff003010
+it66121 c0: 08bf0000
+it66121 c4: ff0004c0
+timings   : 1280x720, total 1650x750, hstart 261, hsync 40, vstart 26, vsync 5, latency 26
+PLL       : prescaler 1, multiplier 52, divisor 7, function 3 -> VCO 520.0 MHz, pixel clock 74.286 MHz
+refresh programmed : 60.03 Hz
+refresh counted    : 59.99 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 60 sent/s, 0 rendered/s, 105 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  question 7, monitor of the adapter (tip, RG16, after reading the registers)? c = picture, b = black, g = garbled, n = no signal: 
+answer 7, tip, RG16, after reading the registers: c
+
+=== tip, XR24 after RG16: wait about 10 s
+  question 8, monitor of the adapter (tip, XR24 after RG16)? c = picture, b = black, g = garbled, n = no signal: 
+answer 8, tip, XR24 after RG16: c
+8004=0010039c 8008=05000672 800c=00280105 8010=02d002ee 8014=01a5001a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=08bf0000 802c=00346107 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=046d887a 8044=28009f41 8048=7ffd0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004aaa3a 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=51885460 8080=000159b1 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 181800ff
+it66121 64: 0000001d
+it66121 68: ff003010
+it66121 c0: 08bf0000
+it66121 c4: ff0004c0
+timings   : 1280x720, total 1650x750, hstart 261, hsync 40, vstart 26, vsync 5, latency 26
+PLL       : prescaler 1, multiplier 52, divisor 7, function 3 -> VCO 520.0 MHz, pixel clock 74.286 MHz
+refresh programmed : 60.03 Hz
+refresh counted    : 60.47 Hz (121 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  question 9, monitor of the adapter (tip, XR24 after RG16, after reading the registers)? c = picture, b = black, g = garbled, n = no signal: 
+answer 9, tip, XR24 after RG16, after reading the registers: c
+
+=== SUMMARY: installed module XR24 'c'; module of the review XR24 'c', RG16 'c', XR24 again 'c'
+
+=== kernel complaints
+[   11.872463] fl2000 2-2:1.0: [drm] Cannot find any crtc or sizes
+[   98.353145] fl2000 2-2:1.0: [drm] Cannot find any crtc or sizes
+[ 1301.580513] fl2000 2-2:1.0: [drm] *ERROR* Cannot enable AVI infoframe (-5)
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-bars-15_57.log
