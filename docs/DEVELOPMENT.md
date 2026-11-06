@@ -372,7 +372,10 @@ nothing: at 1366x768 both modules were clean and the GTT stayed at 40 MB with th
 80 to 90 frames per second, while at 1280x720 the same movement leaked 245 MB/s that morning, and at
 1920x1080 it leaked too. It looks like Mutter's GPU copy failing at 1366x768, whose dumb buffer pitch
 of 5464 is not a multiple of 256, and falling back to its CPU copy, which reads whole frames: no leak
-and no stale buffers. This has still to be confirmed.
+and no stale buffers. That the mode decides is measured (`docs/field-test-trails-17_10.log`: 5.6 GB in
+about 20 s at 1280x720, in both runs), why is a supposition. That run was still clean with both modules,
+with only the pointer moving (about 1200 px of damage): the box around one small rectangle has nothing
+stale in it, so the trails should need something else changing on that monitor at the same time.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the

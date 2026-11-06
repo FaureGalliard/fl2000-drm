@@ -1,0 +1,58 @@
+=== Fri Nov  6 05:10:12 PM -05 2026, kernel 7.2.11-arch1-1, commit 5651807
+The monitor of the adapter must be at 1280x720, 1024x768 or 1920x1080 (not 1366x768).
+
+=== run 1 of 2
+GNOME starts now. Log in if it asks. As soon as the desktop is up, take the pointer to the
+monitor of the adapter and move it for 15 s: slowly, in diagonals and in small circles, over
+a light background. It closes by itself after 30 s, and here comes the question.
+Press a key to start: 
+17:10:36 GTT 64 MB
+17:10:38 GTT 96 MB
+17:10:40 GTT 50 MB
+17:10:42 GTT 46 MB
+17:10:44 GTT 383 MB
+17:10:46 GTT 1081 MB
+17:10:48 GTT 1764 MB
+17:10:50 GTT 2409 MB
+17:10:52 GTT 2852 MB
+17:10:54 GTT 3463 MB
+17:10:56 GTT 3838 MB
+17:10:58 GTT 4305 MB
+17:11:00 GTT 4757 MB
+17:11:02 GTT 5672 MB
+stopping early, the GTT is filling up
+Run 1: t = the pointer left trails, c = clean, n = could not tell: 
+answer for run 1: c
+Zero-copy messages: 2
+GTT peak 5672 MB: the leak shows that Mutter used the GPU copy with the stale buffers, so this run counts.
+Stream: 60 sent/s, 55 rendered/s, 158 MB/s, 0 stalled, conv 30 us (max 570) over 1161 px
+Stream: 60 sent/s, 60 rendered/s, 158 MB/s, 1 stalled, conv 62 us (max 5831) over 6998 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== run 2 of 2
+GNOME starts now. Log in if it asks. As soon as the desktop is up, take the pointer to the
+monitor of the adapter and move it for 15 s: slowly, in diagonals and in small circles, over
+a light background. It closes by itself after 30 s, and here comes the question.
+Press a key to start: 
+17:11:39 GTT 62 MB
+17:11:41 GTT 94 MB
+17:11:43 GTT 52 MB
+17:11:45 GTT 48 MB
+17:11:47 GTT 649 MB
+17:11:49 GTT 1443 MB
+17:11:51 GTT 2401 MB
+17:11:53 GTT 3287 MB
+17:11:55 GTT 4110 MB
+17:11:57 GTT 4894 MB
+17:11:59 GTT 5662 MB
+stopping early, the GTT is filling up
+Run 2: t = the pointer left trails, c = clean, n = could not tell: 
+answer for run 2: c
+Zero-copy messages: 2
+GTT peak 5662 MB: the leak shows that Mutter used the GPU copy with the stale buffers, so this run counts.
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== RESULT: run 1 was trailfix, answer 'c'; run 2 was tip, answer 'c' (tip is the driver as it was, trailfix reads each rectangle)
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-trails-17_10.log
