@@ -374,8 +374,11 @@ nothing: at 1366x768 both modules were clean and the GTT stayed at 40 MB with th
 of 5464 is not a multiple of 256, and falling back to its CPU copy, which reads whole frames: no leak
 and no stale buffers. That the mode decides is measured (`docs/field-test-trails-17_10.log`: 5.6 GB in
 about 20 s at 1280x720, in both runs), why is a supposition. That run was still clean with both modules,
-with only the pointer moving (about 1200 px of damage): the box around one small rectangle has nothing
-stale in it, so the trails should need something else changing on that monitor at the same time.
+with only the pointer moving (about 1200 px of damage). With a terminal updating on that monitor as
+well it was clean again with both modules, in a run that leaked too (`docs/field-test-trails-17_16.log`).
+So the trails were not reproduced at home, on VGA at 1280x720, in any of the six blind runs, and that
+this is what caused them is not shown. They were seen at the office, on HDMI at 1920x1080: to try there.
+The fix stays for what is shown: the driver read pixels outside of the damage.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
