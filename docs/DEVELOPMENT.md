@@ -377,12 +377,13 @@ about 20 s at 1280x720, in both runs), why is a supposition. That run was still 
 with only the pointer moving (about 1200 px of damage). With a terminal updating on that monitor as
 well it was clean again with both modules, in a run that leaked too (`docs/field-test-trails-17_16.log`).
 So the trails were not reproduced in any of the six blind runs, on VGA at home, and that this is what
-caused them is not shown. They were seen on that same monitor that morning, as black marks left where
-the pointer had been, in a session where the adapter had been replugged two minutes before. That would
-fit: new dumb buffers are black, the log shows one full frame after the replug (07:08:03), so two of
-the three buffers only ever got pointer rectangles, and the corners of the box around those are black.
-A GNOME that starts with the adapter there repaints many full frames first, which fills all three. The
-fix stays for what is shown: the driver read pixels outside of the damage.
+caused them is not shown. They were seen on that same monitor that morning, as traces of the pointer
+(a black one) left along its path, in a session where the adapter had been replugged two minutes
+before. That is the difference left: the log shows one full frame after the replug (07:08:03), so two
+of the three new dumb buffers only ever got pointer rectangles, while a GNOME that starts with the
+adapter there repaints many full frames first and fills all three. Whether that matters is to be seen,
+with a replug in the blind test. The fix stays for what is shown: the driver read pixels outside of
+the damage.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
