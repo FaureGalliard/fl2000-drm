@@ -16,6 +16,16 @@
 set -u
 [ "$(id -u)" = 0 ] || { echo "run it with sudo"; exit 1; }
 
+# Stopping the display manager kills whatever runs in the graphical session, this script included.
+# sudo runs commands in a pty of its own, so tty(1) cannot tell: the cgroup of the caller can.
+case "$(cat /proc/self/cgroup)" in
+*/session-[0-9]*.scope) ;;
+*)
+	echo "run it from a TTY (Ctrl+Alt+F3): stopping gdm would kill this terminal"
+	exit 1
+	;;
+esac
+
 REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
 LOG=$REPO/docs/field-test-rgb565-$(date +%H_%M).log
 FIFO=$(mktemp -u)
@@ -69,7 +79,9 @@ show() {
 	mkfifo "$FIFO"
 	modetest -M fl2000 -s "$CONN:#0@$1" < "$FIFO" 2>&1 | grep -vE '^$' &
 	exec 9> "$FIFO"
-	sleep 8
+	# The probes of modetest and the mode set take seconds, then the monitor has to sync, and the
+	# rate of this format is only reported 5 s after the stream starts
+	sleep 12
 
 	pxclk=$(reg 0x8004)
 	echo "PXCLK $pxclk, VGA565_MODE bit: $(( (pxclk >> 6) & 1 )), STATUS $(reg 0x8000)"
