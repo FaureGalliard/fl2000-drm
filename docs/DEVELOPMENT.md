@@ -367,7 +367,12 @@ bounding box of the damage (`drm_atomic_helper_damage_merged()`) and with a few 
 alignment of the streaming loads: the corners of the box around the old and new pointer come from a
 buffer with older pointers in it. Now each rectangle is read, and only its pixels are converted. In
 the VM a stale framebuffer with two clips gave 12477 wrong pixels before and none after (T09). Whether
-this was all of it is to be seen in GNOME: `docs/field-test-trails-*.log`.
+this was all of it is to be seen in GNOME: `docs/field-test-trails-*.log`. The first blind run says
+nothing: at 1366x768 both modules were clean and the GTT stayed at 40 MB with the pointer moving at
+80 to 90 frames per second, while at 1280x720 the same movement leaked 245 MB/s that morning, and at
+1920x1080 it leaked too. It looks like Mutter's GPU copy failing at 1366x768, whose dumb buffer pitch
+of 5464 is not a multiple of 256, and falling back to its CPU copy, which reads whole frames: no leak
+and no stale buffers. This has still to be confirmed.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
