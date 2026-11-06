@@ -1,0 +1,30 @@
+=== Fri Nov  6 01:19:37 PM -05 2026, kernel 7.2.11-arch1-1, branch fix/zimmermann-v1
+srcversion 6AFAF0D9AE3F1DB2F4E9394
+  formats: XR24 RG16
+39	38	connected	HDMI-A-2       	480x270		13	38
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync; type: driver
+
+=== XR24: look at the monitor for 30 s
+PXCLK 0x0010039c, VGA565_MODE bit: 0
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== RG16: look at the monitor for 30 s
+PXCLK 0x001003dc, VGA565_MODE bit: 1
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== XR24: look at the monitor for 30 s
+PXCLK 0x0010039c, VGA565_MODE bit: 0
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== AR30 must be refused
+failed to add fb (1920x1080): Invalid argument
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+
+=== kernel complaints
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-rgb565-13_19.log

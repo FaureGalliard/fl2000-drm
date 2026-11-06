@@ -1,15 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 #
-# Does the chip really take RGB565? Shows colour bars in XRGB8888 and RGB565 with the fl2000.ko
-# of this tree and records, for each, the pixel format bit of the chip and the USB data rate.
-# What is on the monitor can only be judged by looking at it. AR30 must be refused.
+# Does the chip really take RGB565? Shows colour bars in each format with the fl2000.ko of this
+# tree and records the pixel format bit of the chip, the status register and the USB data rate.
+# What is on the monitor can only be judged by looking at it, so the script asks, and the answers
+# go in the log. AR30 must be refused.
 #
 # From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
 #
-#   sudo bash scripts/fl2000-rgb565-test.sh
-#
-# Other formats, or more time to look at each: sudo HOLD=30 bash scripts/fl2000-rgb565-test.sh RG16
+#   sudo bash scripts/fl2000-rgb565-test.sh [formats, by default XR24 RG16 XR24]
 #
 # The module is loaded from this tree and nothing is installed: at the end the installed module
 # is loaded again and the display manager started.
@@ -19,11 +18,12 @@ set -u
 
 REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
 LOG=$REPO/docs/field-test-rgb565-$(date +%H_%M).log
-HOLD=${HOLD:-14}
+FIFO=$(mktemp -u)
 
 [ -f "$REPO/fl2000.ko" ] || { echo "no fl2000.ko: run make first"; exit 1; }
 
 restore() {
+	rm -f "$FIFO"
 	rmmod fl2000 2>/dev/null
 	modprobe fl2000
 	systemctl start gdm
@@ -33,7 +33,7 @@ trap restore EXIT
 
 exec > >(tee "$LOG") 2>&1
 
-echo "=== $(date), kernel $(uname -r), branch $(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+echo "=== $(date), kernel $(uname -r), commit $(git -C "$REPO" log -1 --format=%h 2>/dev/null)"
 systemctl stop gdm
 sleep 3
 
@@ -57,16 +57,35 @@ if [ -z "$CONN" ]; then
 fi
 modetest -M fl2000 -c | awk '/\<connected\>/{print; f=1} f && /#0 /{print; exit}'
 
+reg() {
+	python3 "$REPO/scripts/fl2000-reg.py" read "$1" | grep -oE '0x[0-9a-fA-F]+' | tail -1
+}
+
 show() {
+	local pxclk answer
+
 	echo
-	echo "=== $1: look at the monitor for $HOLD s"
-	(sleep $HOLD | modetest -M fl2000 -s "$CONN:#0@$1" 2>&1 | grep -vE '^$') &
-	sleep 7
-	local pxclk
-	pxclk=$(python3 "$REPO/scripts/fl2000-reg.py" read 0x8004 | grep -oE '0x[0-9a-fA-F]+' | tail -1)
-	echo "PXCLK $pxclk, VGA565_MODE bit: $(( (pxclk >> 6) & 1 ))"
-	wait
+	echo "=== $1: wait, the question comes in a few seconds"
+	mkfifo "$FIFO"
+	modetest -M fl2000 -s "$CONN:#0@$1" < "$FIFO" 2>&1 | grep -vE '^$' &
+	exec 9> "$FIFO"
+	sleep 8
+
+	pxclk=$(reg 0x8004)
+	echo "PXCLK $pxclk, VGA565_MODE bit: $(( (pxclk >> 6) & 1 )), STATUS $(reg 0x8000)"
+
+	echo "$1: what is on the external monitor?"
+	read -r -n 1 -p "  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: " answer < /dev/tty
+	echo
+	echo "answer for $1: $answer"
+
 	dmesg | grep 'Stream:' | tail -1 | sed 's/^.*Stream:/Stream:/'
+
+	# modetest leaves when its input ends
+	exec 9>&-
+	wait
+	rm -f "$FIFO"
+	sleep 2
 }
 
 for format in ${*:-XR24 RG16 XR24}; do
