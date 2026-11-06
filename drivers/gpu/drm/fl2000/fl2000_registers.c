@@ -135,36 +135,20 @@ int fl2000_set_timings(struct regmap *regmap, struct fl2000_timings *timings)
 	return 0;
 }
 
-/*
- * One write per step, in the order of the vendor driver: clear the format, reset the watermark,
- * select the format, enable the output. With the reset and the RGB565 bit in the same write, the
- * chip takes the frames at the right rate but the output stays black.
- */
 int fl2000_set_pixfmt(struct regmap *regmap, u32 bytes_pix)
 {
-	unsigned int val;
-	int ret;
+	u32 mask, val;
 
-	ret = regmap_read(regmap, FL2000_VGA_CTRL_REG_PXCLK, &val);
-	if (ret)
-		return ret;
-
-	val &= ~(FL2000_VGA_CTRL_PXCLK_DAC_OUTPUT_EN | FL2000_VGA_CTRL_PXCLK_DROP_CNT |
-		 FL2000_VGA_CTRL_PXCLK_VGA565_MODE | FL2000_VGA_CTRL_PXCLK_VGA332_MODE |
-		 FL2000_VGA_CTRL_PXCLK_VGA555_MODE | FL2000_VGA_CTRL_PXCLK_VGA_COMPRESS |
-		 FL2000_VGA_CTRL_PXCLK_CLEAR_WATERMARK);
-	regmap_write(regmap, FL2000_VGA_CTRL_REG_PXCLK, val);
-
-	regmap_write(regmap, FL2000_VGA_CTRL_REG_PXCLK, val | FL2000_VGA_CTRL_PXCLK_CLEAR_WATERMARK);
-
-	if (bytes_pix == 2) {
+	mask = FL2000_VGA_CTRL_PXCLK_DAC_OUTPUT_EN | FL2000_VGA_CTRL_PXCLK_DROP_CNT |
+	       FL2000_VGA_CTRL_PXCLK_VGA565_MODE | FL2000_VGA_CTRL_PXCLK_VGA332_MODE |
+	       FL2000_VGA_CTRL_PXCLK_VGA555_MODE | FL2000_VGA_CTRL_PXCLK_VGA_COMPRESS |
+	       FL2000_VGA_CTRL_PXCLK_CLEAR_WATERMARK;
+	val = FL2000_VGA_CTRL_PXCLK_DAC_OUTPUT_EN | FL2000_VGA_CTRL_PXCLK_CLEAR_WATERMARK;
+	if (bytes_pix == 2)
 		val |= FL2000_VGA_CTRL_PXCLK_VGA565_MODE;
-		regmap_write(regmap, FL2000_VGA_CTRL_REG_PXCLK, val);
-	}
+	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_PXCLK, mask, val);
 
-	val |= FL2000_VGA_CTRL_PXCLK_DAC_OUTPUT_EN;
-
-	return regmap_write(regmap, FL2000_VGA_CTRL_REG_PXCLK, val);
+	return 0;
 }
 
 int fl2000_set_transfers(struct regmap *regmap)
