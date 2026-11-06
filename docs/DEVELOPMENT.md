@@ -345,6 +345,13 @@ What it undid, and why that was there, as it may come back as a question:
 - **Automatic RGB565.** The stream used to choose it when RGB888 did not fit. Now the
   framebuffer says, and with XRGB8888 such a mode fails in the plane check.
 
+**RGB565 on the adapter (6 Nov).** On VGA it works: colour bars in XR24 and RG16 from
+`modetest`, and XR24 again after RG16, with the installed module and with the one of the review
+(`docs/field-test-bars-15_45.log`, answered on the spot; 135 MB/s and 90 MB/s at 1024x768). On HDMI
+it is open: at the office the first runs showed bars in XR24, the later ones were black in every
+format (`docs/field-test-rgb565-seq-13_53.log`), while the frames reach the endpoint in both formats
+in the VM. So the black comes after USB, and VGA does not go through the IT66121 or the forced sense.
+
 What did not change, and goes back to him as an explanation: the chips are set up before
 `drm_mode_config_helper_resume()` (he was not sure about the order), as restoring the
 state writes to them and needs the register caches dropped first; only the interrupts
@@ -517,6 +524,12 @@ commenter there describes the same DRM-parent/`i2c_del_adapter()` deadlock.
   board regardless of timing; the wiring is different (see Hardware map). It was
   removed in November 2026: behind this I2C engine, which reads whole dwords, each
   poll of the DDC status (0x16) also pops the DDC FIFO (0x17).
+
+- *RGB565 is black because the watermark reset and the format bit share a write* (6 Nov): the vendor
+  driver and klogg's fork write them apart, and klogg's says they must not share one. On VGA RGB565
+  shows with everything in one write, and on HDMI none of four sequences changed anything.
+- *Reading the registers takes the picture away* (6 Nov): on VGA it stays after reading all of them,
+  the status register included.
 
 ## Verifying kernel APIs
 
