@@ -355,10 +355,19 @@ answered on the spot: VGA at 1024x768 (`docs/field-test-bars-15_45.log`, 135 and
 all ones, reserved bits included: the registers keep the 32 bits, so a function that finds the limit
 from the hardware cannot work this way. The 12 bits come from the definitions of Artem Mygaiev's driver.
 
-**The GTT leak is Mutter issue #5101** (open as of 6 Nov), reported on a DisplayLink output: its
-primary-GPU copy path leaks a framebuffer per frame, so it is not particular to this driver. For the
-pointer trails with no cursor plane, not looked into yet: Mutter MR 5300, "Track damage for secondary
-GPU copy buffers", merged on 15 Oct, touches that same path.
+**The GTT leak and the stale copy buffers are Mutter's, fixed in its main branch, not yet released.**
+Issue #5101 (open as of 6 Nov), reported on a DisplayLink output: the primary-GPU copy path of 51.1
+never releases the framebuffer it creates per frame; "Release temporary framebuffers after copying"
+fixes it. In that path 51.1 also rotates through three dumb buffers and copies only the newest damage,
+so a reused buffer is old outside of it; merge request 5300 fixes that too. Both went in on 15 Oct, and
+51.1 was tagged on 12 Oct.
+
+**Pointer trails with no cursor plane (6 Nov).** Those stale buffers, read by this driver as the
+bounding box of the damage (`drm_atomic_helper_damage_merged()`) and with a few more pixels for the
+alignment of the streaming loads: the corners of the box around the old and new pointer come from a
+buffer with older pointers in it. Now each rectangle is read, and only its pixels are converted. In
+the VM a stale framebuffer with two clips gave 12477 wrong pixels before and none after (T09). Whether
+this was all of it is to be seen in GNOME: `docs/field-test-trails-*.log`.
 
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
