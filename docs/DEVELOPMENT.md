@@ -351,6 +351,15 @@ answered on the spot: VGA at 1024x768 (`docs/field-test-bars-15_45.log`, 135 and
 1280x720 on a monitor of 520x290 mm that the IT66121 drives as DVI (`docs/field-test-bars-15_57.log`,
 158 and 105 MB/s).
 
+**The width of the timing fields cannot be read back.** Writing all ones to 0x8008-0x8014 reads back
+all ones, reserved bits included: the registers keep the 32 bits, so a function that finds the limit
+from the hardware cannot work this way. The 12 bits come from the definitions of Artem Mygaiev's driver.
+
+**The GTT leak is Mutter issue #5101** (open as of 6 Nov), reported on a DisplayLink output: its
+primary-GPU copy path leaks a framebuffer per frame, so it is not particular to this driver. For the
+pointer trails with no cursor plane, not looked into yet: Mutter MR 5300, "Track damage for secondary
+GPU copy buffers", merged on 15 Oct, touches that same path.
+
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
 first runs showed them and GNOME works there. A reboot is not what tells them apart: the black runs
