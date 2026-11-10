@@ -385,6 +385,13 @@ adapter there repaints many full frames first and fills all three. Whether that 
 with a replug in the blind test. The fix stays for what is shown: the driver read pixels outside of
 the damage.
 
+**10 Nov, office, LG 22MP55 on HDMI at 1920x1080** (`docs/field-test-bars-08_44.log`): black with the
+installed module too, in every format, also 40 s in and with modetest fed as in the first runs. Every
+FL2000 and IT66121 register read is the same as with GNOME showing its desktop a minute before, and
+the frame rate and data rate are right: the chips are programmed alike. The office also has a second
+monitor (ViewSonic VA240) on the laptop's own HDMI port, which goes black when gdm stops: to rule out
+that it was the one looked at before reading anything into this.
+
 **Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
 every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
 first runs showed them and GNOME works there. A reboot is not what tells them apart: the black runs

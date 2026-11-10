@@ -1,0 +1,222 @@
+=== Tue Nov 10 08:44:54 AM -05 2026, kernel 7.2.11-arch1-1, commit f746add
+
+=== reference: GNOME with the installed module, D0033E9BD231574B62A8D83
+  question 1, monitor of the adapter (GNOME still on it)? c = picture, b = black, g = garbled, n = no signal: 
+answer 1, GNOME still on it: c
+8004=0010039c 8008=07800898 800c=002c00c1 8010=04380465 8014=02a5002a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=083f0000 802c=00596106 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=08d77131 8044=28009f41 8048=7ffc0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=008de210 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=a608bdd8 8080=0000e7e9 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 188800ff
+it66121 64: 00000094
+it66121 68: ff003000
+it66121 c0: 083f0000
+it66121 c4: ff0004c0
+timings   : 1920x1080, total 2200x1125, hstart 193, hsync 44, vstart 42, vsync 5, latency 42
+PLL       : prescaler 1, multiplier 89, divisor 6, function 3 -> VCO 890.0 MHz, pixel clock 148.333 MHz
+refresh programmed : 59.93 Hz
+refresh counted    : 59.96 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ installed module
+module base, srcversion D0033E9BD231574B62A8D83
+43	42	connected	HDMI-A-2       	480x270		13	42
+  modes:
+	index name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync;
+  #1 1440x900 59.90 1440 1488 1520 1600 900 903 909 926 88750 flags: phsync, nvsync; type:
+  #2 1280x800 59.91 1280 1328 1360 1440 800 803 809 823 71000 flags: phsync, nvsync; type:
+  #3 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #4 1280x720 59.94 1280 1390 1430 1650 720 725 730 750 74176 flags: phsync, pvsync; type:
+  #5 1280x720 50.00 1280 1720 1760 1980 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #6 1024x768 60.00 1024 1048 1184 1344 768 771 777 806 65000 flags: nhsync, nvsync; type:
+  #7 800x600 60.32 800 840 968 1056 600 601 605 628 40000 flags: phsync, pvsync; type: dri
+  #8 720x576 50.00 720 732 796 864 576 581 586 625 27000 flags: nhsync, nvsync; type: driv
+  #9 720x480 60.00 720 736 798 858 480 489 495 525 27027 flags: nhsync, nvsync; type: driv
+  #10 720x480 59.94 720 736 798 858 480 489 495 525 27000 flags: nhsync, nvsync; type: dri
+  #11 640x480 60.00 640 656 752 800 480 490 492 525 25200 flags: nhsync, nvsync; type: dri
+  #12 640x480 59.94 640 656 752 800 480 490 492 525 25175 flags: nhsync, nvsync; type: dri
+
+=== base, XR24: wait about 10 s
+  question 2, monitor of the adapter (base, XR24)? c = picture, b = black, g = garbled, n = no signal: 
+answer 2, base, XR24: b
+    30 s more, in case the monitor is slow to lock on
+  question 3, monitor of the adapter (base, XR24, 40 s after it started)? c = picture, b = black, g = garbled, n = no signal: 
+answer 3, base, XR24, 40 s after it started: b
+8004=0010039c 8008=07800898 800c=002c00c1 8010=04380465 8014=02a5002a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=083f0000 802c=00596106 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=08d77038 8044=28009f41 8048=7ffb0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004d3de6 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=b5ccbdd8 8080=0000e97c 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 188800ff
+it66121 64: 00000094
+it66121 68: ff003000
+it66121 c0: 083f0000
+it66121 c4: ff0004c0
+timings   : 1920x1080, total 2200x1125, hstart 193, hsync 44, vstart 42, vsync 5, latency 42
+PLL       : prescaler 1, multiplier 89, divisor 6, function 3 -> VCO 890.0 MHz, pixel clock 148.333 MHz
+refresh programmed : 59.93 Hz
+refresh counted    : 59.49 Hz (119 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ module of the review
+module tip, srcversion 6AFAF0D9AE3F1DB2F4E9394
+39	38	connected	HDMI-A-2       	480x270		13	38
+  modes:
+	index name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync;
+  #1 1440x900 59.90 1440 1488 1520 1600 900 903 909 926 88750 flags: phsync, nvsync; type:
+  #2 1280x800 59.91 1280 1328 1360 1440 800 803 809 823 71000 flags: phsync, nvsync; type:
+  #3 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #4 1280x720 59.94 1280 1390 1430 1650 720 725 730 750 74176 flags: phsync, pvsync; type:
+  #5 1280x720 50.00 1280 1720 1760 1980 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #6 1024x768 60.00 1024 1048 1184 1344 768 771 777 806 65000 flags: nhsync, nvsync; type:
+  #7 800x600 60.32 800 840 968 1056 600 601 605 628 40000 flags: phsync, pvsync; type: dri
+  #8 720x576 50.00 720 732 796 864 576 581 586 625 27000 flags: nhsync, nvsync; type: driv
+  #9 720x480 60.00 720 736 798 858 480 489 495 525 27027 flags: nhsync, nvsync; type: driv
+  #10 720x480 59.94 720 736 798 858 480 489 495 525 27000 flags: nhsync, nvsync; type: dri
+  #11 640x480 60.00 640 656 752 800 480 490 492 525 25200 flags: nhsync, nvsync; type: dri
+  #12 640x480 59.94 640 656 752 800 480 490 492 525 25175 flags: nhsync, nvsync; type: dri
+
+=== tip, XR24: wait about 10 s
+  question 4, monitor of the adapter (tip, XR24)? c = picture, b = black, g = garbled, n = no signal: 
+answer 4, tip, XR24: b
+    30 s more, in case the monitor is slow to lock on
+  question 5, monitor of the adapter (tip, XR24, 40 s after it started)? c = picture, b = black, g = garbled, n = no signal: 
+answer 5, tip, XR24, 40 s after it started: b
+8004=0010039c 8008=07800898 800c=002c00c1 8010=04380465 8014=02a5002a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=083f0000 802c=00596106 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=08d7700a 8044=28009f41 8048=7ffb0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004aaa3a 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=b720bdd8 8080=0000dd81 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 188800ff
+it66121 64: 00000094
+it66121 68: ff003000
+it66121 c0: 083f0000
+it66121 c4: ff0004c0
+timings   : 1920x1080, total 2200x1125, hstart 193, hsync 44, vstart 42, vsync 5, latency 42
+PLL       : prescaler 1, multiplier 89, divisor 6, function 3 -> VCO 890.0 MHz, pixel clock 148.333 MHz
+refresh programmed : 59.93 Hz
+refresh counted    : 59.47 Hz (119 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== tip, RG16: wait about 10 s
+  question 6, monitor of the adapter (tip, RG16)? c = picture, b = black, g = garbled, n = no signal: 
+answer 6, tip, RG16: b
+    30 s more, in case the monitor is slow to lock on
+  question 7, monitor of the adapter (tip, RG16, 40 s after it started)? c = picture, b = black, g = garbled, n = no signal: 
+answer 7, tip, RG16, 40 s after it started: b
+8004=001003dc 8008=07800898 800c=002c00c1 8010=04380465 8014=02a5002a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=083f0000 802c=00596106 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=08d76ff3 8044=28009f41 8048=7ffd0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004aaa3a 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=78117e90 8080=00010480 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 188800ff
+it66121 64: 00000094
+it66121 68: ff003000
+it66121 c0: 083f0000
+it66121 c4: ff0004c0
+timings   : 1920x1080, total 2200x1125, hstart 193, hsync 44, vstart 42, vsync 5, latency 42
+PLL       : prescaler 1, multiplier 89, divisor 6, function 3 -> VCO 890.0 MHz, pixel clock 148.333 MHz
+refresh programmed : 59.93 Hz
+refresh counted    : 59.98 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== tip, XR24 after RG16: wait about 10 s
+  question 8, monitor of the adapter (tip, XR24 after RG16)? c = picture, b = black, g = garbled, n = no signal: 
+answer 8, tip, XR24 after RG16: b
+    30 s more, in case the monitor is slow to lock on
+  question 9, monitor of the adapter (tip, XR24 after RG16, 40 s after it started)? c = picture, b = black, g = garbled, n = no signal: 
+answer 9, tip, XR24 after RG16, 40 s after it started: b
+8004=0010039c 8008=07800898 800c=002c00c1 8010=04380465 8014=02a5002a 8018=00000006
+801c=00000000 8020=c0000ccc 8024=087c0000 8028=083f0000 802c=00596106 8030=23300001
+8034=23300001 8038=23300001 803c=d721084d 8040=08d76fdf 8044=28009f41 8048=7ffc0004
+804c=00a00120 8050=00000050 8054=00000000 8058=00000000 805c=004d3de6 8060=00000000
+8064=311c0118 8068=311c0118 806c=311c0118 8070=c0003c20 8074=00000c04 8078=00000000
+807c=b620bdd8 8080=0000eeb7 8084=00000000 8088=00000088 0070=04186085 0078=18010d14
+it66121 04: 00006015
+it66121 0c: 087c0000
+it66121 58: fe030111
+it66121 60: 188800ff
+it66121 64: 00000094
+it66121 68: ff003000
+it66121 c0: 083f0000
+it66121 c4: ff0004c0
+timings   : 1920x1080, total 2200x1125, hstart 193, hsync 44, vstart 42, vsync 5, latency 42
+PLL       : prescaler 1, multiplier 89, divisor 6, function 3 -> VCO 890.0 MHz, pixel clock 148.333 MHz
+refresh programmed : 59.93 Hz
+refresh counted    : 59.97 Hz (120 frames in 2.00 s)
+VCNT      0x8044: 0x28009f41
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== SUMMARY: installed module XR24 'b'; module of the review XR24 'b', RG16 'b', XR24 again 'b'
+
+################ controls
+module tip, srcversion 6AFAF0D9AE3F1DB2F4E9394
+39	38	connected	HDMI-A-2       	480x270		13	38
+  modes:
+	index name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync;
+  #1 1440x900 59.90 1440 1488 1520 1600 900 903 909 926 88750 flags: phsync, nvsync; type:
+  #2 1280x800 59.91 1280 1328 1360 1440 800 803 809 823 71000 flags: phsync, nvsync; type:
+  #3 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #4 1280x720 59.94 1280 1390 1430 1650 720 725 730 750 74176 flags: phsync, pvsync; type:
+  #5 1280x720 50.00 1280 1720 1760 1980 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #6 1024x768 60.00 1024 1048 1184 1344 768 771 777 806 65000 flags: nhsync, nvsync; type:
+  #7 800x600 60.32 800 840 968 1056 600 601 605 628 40000 flags: phsync, pvsync; type: dri
+  #8 720x576 50.00 720 732 796 864 576 581 586 625 27000 flags: nhsync, nvsync; type: driv
+  #9 720x480 60.00 720 736 798 858 480 489 495 525 27027 flags: nhsync, nvsync; type: driv
+  #10 720x480 59.94 720 736 798 858 480 489 495 525 27000 flags: nhsync, nvsync; type: dri
+  #11 640x480 60.00 640 656 752 800 480 490 492 525 25200 flags: nhsync, nvsync; type: dri
+  #12 640x480 59.94 640 656 752 800 480 490 492 525 25175 flags: nhsync, nvsync; type: dri
+
+=== tip, XR24, modetest fed by a pipe and no registers read: wait about 10 s
+  question 10, monitor of the adapter (tip, pipe)? c = picture, b = black, g = garbled, n = no signal: 
+answer 10, tip, pipe: b
+module tip, srcversion 6AFAF0D9AE3F1DB2F4E9394
+39	38	connected	HDMI-A-2       	480x270		13	38
+  modes:
+	index name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync;
+  #1 1440x900 59.90 1440 1488 1520 1600 900 903 909 926 88750 flags: phsync, nvsync; type:
+  #2 1280x800 59.91 1280 1328 1360 1440 800 803 809 823 71000 flags: phsync, nvsync; type:
+  #3 1280x720 60.00 1280 1390 1430 1650 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #4 1280x720 59.94 1280 1390 1430 1650 720 725 730 750 74176 flags: phsync, pvsync; type:
+  #5 1280x720 50.00 1280 1720 1760 1980 720 725 730 750 74250 flags: phsync, pvsync; type:
+  #6 1024x768 60.00 1024 1048 1184 1344 768 771 777 806 65000 flags: nhsync, nvsync; type:
+  #7 800x600 60.32 800 840 968 1056 600 601 605 628 40000 flags: phsync, pvsync; type: dri
+  #8 720x576 50.00 720 732 796 864 576 581 586 625 27000 flags: nhsync, nvsync; type: driv
+  #9 720x480 60.00 720 736 798 858 480 489 495 525 27027 flags: nhsync, nvsync; type: driv
+  #10 720x480 59.94 720 736 798 858 480 489 495 525 27000 flags: nhsync, nvsync; type: dri
+  #11 640x480 60.00 640 656 752 800 480 490 492 525 25200 flags: nhsync, nvsync; type: dri
+  #12 640x480 59.94 640 656 752 800 480 490 492 525 25175 flags: nhsync, nvsync; type: dri
+
+=== tip, XR24: the laptop goes black for 8 s, as gdm leaves it: LOOK AT THE ADAPTER MONITOR
+  question 11, monitor of the adapter (tip, did the bars show while the laptop was black)? c = picture, b = black, g = garbled, n = no signal: 
+answer 11, tip, did the bars show while the laptop was black: b
+
+=== kernel complaints
+[  764.783864] fl2000 2-3:1.0: [drm] Cannot find any crtc or sizes
+[  765.852739] fl2000 2-3:1.0: [drm] Cannot find any crtc or sizes
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-bars-08_44.log
