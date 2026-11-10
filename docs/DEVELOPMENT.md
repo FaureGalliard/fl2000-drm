@@ -388,18 +388,20 @@ the damage.
 **10 Nov, office, LG 22MP55 on HDMI at 1920x1080** (`docs/field-test-bars-08_44.log`): black with the
 installed module too, in every format, also 40 s in and with modetest fed as in the first runs. Every
 FL2000 and IT66121 register read is the same as with GNOME showing its desktop a minute before, and
-the frame rate and data rate are right: the chips are programmed alike. The office also has a second
-monitor (ViewSonic VA240) on the laptop's own HDMI port, which goes black when gdm stops: to rule out
-that it was the one looked at before reading anything into this.
+the frame rate and data rate are right: the FL2000 is programmed alike. The LG was the monitor looked
+at. (The IT66121 values in these dumps equal the FL2000's I2C data registers 0x8024 and 0x8028, so they
+may be the engine's last transfer rather than the chip's regist**Black at the office, solved: the LG was on its other input** (`docs/field-test-lg-14_27.log`, 10 Nov,
+module of this tree). At 1920x1080, 1280x720, 1024x768 and 1920x1080 again the LG stayed black, its menu
+named an input other than HDMI (it has VGA and HDMI), and pressing its input button brought up the
+colour bars, at every mode (the first phase ended before the button was pressed). The answers in the
+log are "black" and "another input" because they were given before pressing it. So the black runs at
+the office (`docs/field-test-rgb565-13_45.log` on, `docs/field-test-bars-08_44.log`) say nothing about
+the driver or the modules. Presumably the LG leaves HDMI while the signal is gone for a few seconds
+(gdm stopped, module reloaded) and does not come back by itself; the first runs that showed the bars
+would be ones where it had not left yet. Before reading anything into a black monitor, check which
+input it is on.
 
-**Still open: black at the office.** On a monitor of 480x270 mm at 1920x1080 the bars were black in
-every format in the later runs (`docs/field-test-rgb565-seq-13_53.log`, 12 s per phase), although the
-first runs showed them and GNOME works there. A reboot is not what tells them apart: the black runs
-came minutes after one, and at home VGA and HDMI worked in one boot. What differs is the monitor, the
-mode and the USB port (at the office the adapter was on port 3 with a hub on port 2 of that bus, at
-home on port 2 by itself). The frames reach the endpoint in the VM, so it comes
-after USB. A monitor that takes long to lock on would fit the short phases, not the 90 s of one phase
-in the run stuck at its question, which had the reverted sequence of writes.
+verted sequence of writes.
 
 What did not change, and goes back to him as an explanation: the chips are set up before
 `drm_mode_config_helper_resume()` (he was not sure about the order), as restoring the
