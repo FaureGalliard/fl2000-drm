@@ -403,6 +403,17 @@ input it is on.
 
 verted sequence of writes.
 
+**USB reset and system sleep with the module of v2** (10 Nov, office, LG on HDMI at 1920x1080,
+`scripts/fl2000-pm-test.sh`, `docs/field-test-pm-14_48.log`; in the run of 14:46 the first answer
+should have been `i`). With modetest showing the colour bars, `usbreset 1d5c:2000` and an S3 sleep
+woken by the RTC both brought the bars back by themselves, without touching the monitor; the DRM
+node stayed `card0`, modetest kept running and the stream was back at 59 frames/s within 6 s of
+the reset and 4 s of the wake-up, with nothing logged but the reset itself. (The bars of the first
+question needed the LG's input button, as gdm had stopped and the module been reloaded before.)
+Unlike on 5 Nov, the laptop kept the adapter powered through S3 this time (no reset of 2-3 on
+resume), so the chip did not really lose its registers; `.resume`, `.reset_resume` and
+`.post_reset` are the same function, which drops the caches and sets the chips up either way.
+
 What did not change, and goes back to him as an explanation: the chips are set up before
 `drm_mode_config_helper_resume()` (he was not sure about the order), as restoring the
 state writes to them and needs the register caches dropped first; only the interrupts

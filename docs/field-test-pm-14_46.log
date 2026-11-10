@@ -1,0 +1,49 @@
+=== Tue Nov 10 02:46:18 PM -05 2026, kernel 7.2.11-arch1-1, commit 47b611f
+sleep state: s2idle [deep]
+module of this tree, srcversion 179DB4CD161C57D40D388C6
+
+=== 1. colour bars: wait about 10 s
+  DRM node of the adapter: card0; modetest still running
+  Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 1 stalled, conv 7170 us (max 7170) over 2073600 px
+  If the monitor is black, first check that it is on the adapter's input (its input button).
+  question 1, bars before anything? c = colour bars, i = bars only after the monitor's input button, b = black on the right input, g = garbled, n = no signal: 
+answer 1, bars before anything: c
+
+=== 2. USB reset: the picture blinks, then wait about 10 s
+Resetting  ... ok
+  DRM node of the adapter: card0; modetest still running
+  Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  If the monitor is black, first check that it is on the adapter's input (its input button).
+  question 2, bars after the USB reset? c = colour bars, i = bars only after the monitor's input button, b = black on the right input, g = garbled, n = no signal: 
+answer 2, bars after the USB reset: c
+
+=== 3. suspend: the laptop sleeps now and wakes by itself in about 20 s
+  (if it does not wake up, a short press of the power button)
+rtcwake: assuming RTC uses UTC ...
+rtcwake: wakeup from "mem" using /dev/rtc0 at Tue Nov 10 19:47:27 2026
+  back from sleep at 14:47:29
+  DRM node of the adapter: card0; modetest still running
+  Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+  If the monitor is black, first check that it is on the adapter's input (its input button).
+  question 3, bars after waking up? c = colour bars, i = bars only after the monitor's input button, b = black on the right input, g = garbled, n = no signal: 
+answer 3, bars after waking up: c
+
+=== modetest
+opened device `Fresco Logic FL2000 USB display` on driver `fl2000` (version 0.0.1 at 0)
+setting mode 1920x1080-59.94Hz on connectors 39, crtc 37
+
+=== what the kernel said
+usbcore: deregistering interface driver fl2000
+i2c i2c-6: IT66121 found, revision 1
+usbcore: registered new interface driver fl2000
+usb 2-3: reset SuperSpeed USB device number 3 using xhci_hcd
+PM: suspend entry (deep)
+ACPI: PM: Preparing to enter system sleep state S3
+ACPI: PM: Saving platform NVS memory
+ACPI: PM: Low-level resume complete
+ACPI: PM: Restoring platform NVS memory
+ACPI: PM: Waking up from system sleep state S3
+usb 3-1.2: reset high-speed USB device number 3 using xhci_hcd
+usb 1-4: reset full-speed USB device number 5 using xhci_hcd
+PM: suspend exit
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-pm-14_46.log
