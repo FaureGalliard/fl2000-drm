@@ -1,0 +1,151 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0
+#
+# Does the picture come back after a USB reset and after system sleep? Shows colour bars with the
+# fl2000.ko of this tree, resets the adapter with usbreset, then suspends the laptop and lets the
+# RTC wake it. After each step it asks what is on the monitor, and logs whether the DRM node stayed
+# the same (a reset must not look like an unplug), the stream rate and what the kernel said.
+#
+# From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
+#
+#   sudo bash scripts/fl2000-pm-test.sh
+#
+# Nothing is installed: at the end the installed module is loaded again and the display manager
+# started.
+
+set -u
+[ "$(id -u)" = 0 ] || { echo "run it with sudo"; exit 1; }
+
+# Stopping the display manager kills whatever runs in the graphical session, this script included.
+# sudo runs commands in a pty of its own, so tty(1) cannot tell: the cgroup of the caller can.
+case "$(cat /proc/self/cgroup)" in
+*/session-[0-9]*.scope) ;;
+*)
+	echo "run it from a TTY (Ctrl+Alt+F3): stopping gdm would kill this terminal"
+	exit 1
+	;;
+esac
+
+for tool in modetest usbreset rtcwake; do
+	command -v "$tool" > /dev/null || { echo "$tool is missing"; exit 1; }
+done
+
+REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
+LOG=$REPO/docs/field-test-pm-$(date +%H_%M).log
+FIFO=$(mktemp -u)
+MT_OUT=$(mktemp)
+START=$(date '+%Y-%m-%d %H:%M:%S')
+QUESTION=0
+ANSWER=
+MT_PID=
+
+[ -f "$REPO/fl2000.ko" ] || { echo "no fl2000.ko: run make first"; exit 1; }
+
+restore() {
+	exec 9>&-
+	[ -n "$MT_PID" ] && kill "$MT_PID" 2>/dev/null
+	rm -f "$FIFO" "$MT_OUT"
+	rmmod fl2000 2>/dev/null
+	modprobe fl2000
+	systemctl start gdm
+	echo "installed module and gdm are back; log in $LOG"
+}
+trap restore EXIT
+
+exec > >(tee "$LOG") 2>&1
+
+ask() {
+	QUESTION=$((QUESTION + 1))
+	ANSWER=
+	echo "  If the monitor is black, first check that it is on the adapter's input (its input button)."
+	read -r -n 1 -t 120 -p "  question $QUESTION, $1? c = colour bars, i = bars only after the monitor's input button, b = black on the right input, g = garbled, n = no signal: " ANSWER < /dev/tty
+	echo
+	echo "answer $QUESTION, $1: ${ANSWER:-none in 120 s}"
+}
+
+card() {
+	local d
+
+	for d in /sys/bus/usb/drivers/fl2000/*/drm/card*; do
+		[ -e "$d" ] && basename "$d" && return
+	done
+	echo "none"
+}
+
+state() {
+	echo "  DRM node of the adapter: $(card); modetest $(kill -0 "$MT_PID" 2>/dev/null && echo "still running" || echo "GONE")"
+	journalctl -k --since "$START" --no-pager -o cat | grep 'Stream:' | tail -1 | sed 's/^.*Stream:/  Stream:/'
+}
+
+echo "=== $(date), kernel $(uname -r), commit $(git -C "$REPO" log -1 --format=%h 2>/dev/null)"
+echo "sleep state: $(cat /sys/power/mem_sleep)"
+
+VT=$(cat /sys/class/tty/tty0/active)
+systemctl stop gdm
+sleep 3
+# gdm leaves on its own console when it stops: come back, or the questions cannot be seen or answered
+chvt "${VT#tty}"
+sleep 1
+
+if ! rmmod fl2000; then
+	echo "cannot unload the module: something still uses it"
+	exit 1
+fi
+modprobe -a cec drm_display_helper i2c-dev
+if ! insmod "$REPO/fl2000.ko" dyndbg=+p; then
+	echo "cannot load $REPO/fl2000.ko"
+	exit 1
+fi
+sleep 6
+echo "module of this tree, srcversion $(cat /sys/module/fl2000/srcversion)"
+
+CONN=$(modetest -M fl2000 -c | awk '/\<connected\>/{print $1; exit}')
+if [ -z "$CONN" ]; then
+	echo "no monitor connected"
+	exit 1
+fi
+
+echo
+echo "=== 1. colour bars: wait about 10 s"
+mkfifo "$FIFO"
+modetest -M fl2000 -s "$CONN:#0@XR24" < "$FIFO" > "$MT_OUT" 2>&1 &
+MT_PID=$!
+exec 9> "$FIFO"
+sleep 10
+grep -E 'setting mode|failed|error' "$MT_OUT"
+CARD=$(card)
+state
+ask "bars before anything"
+
+echo
+echo "=== 2. USB reset: the picture blinks, then wait about 10 s"
+usbreset 1d5c:2000
+sleep 10
+state
+[ "$(card)" = "$CARD" ] || echo "  the DRM node changed from $CARD: the reset looked like an unplug"
+ask "bars after the USB reset"
+
+echo
+echo "=== 3. suspend: the laptop sleeps now and wakes by itself in about 20 s"
+echo "  (if it does not wake up, a short press of the power button)"
+sleep 3
+rtcwake -m mem -s 20
+echo "  back from sleep at $(date +%T)"
+sleep 10
+state
+[ "$(card)" = "$CARD" ] || echo "  the DRM node changed from $CARD"
+ask "bars after waking up"
+
+echo
+echo "=== modetest"
+exec 9>&-
+wait "$MT_PID"
+MT_PID=
+grep -vE '^$' "$MT_OUT"
+
+echo
+echo "=== what the kernel said"
+journalctl -k --since "$START" --no-pager -o cat |
+	grep -iE 'fl2000|it66121|usb 2-|PM: (suspend|resume)|ACPI: PM|reset|resume|error|WARNING|BUG:' |
+	grep -vE 'Stream:|Created FL2000|Detecting|Creating the|Initialized|frame buffer|out-of-tree|verification' |
+	tail -40
