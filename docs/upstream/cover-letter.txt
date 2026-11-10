@@ -90,7 +90,12 @@ is only added next to the HDMI one.
 Tested on x86_64 (amdgpu laptop, GNOME Wayland) with a UGREEN USB 3.0
 adapter with HDMI and VGA connectors: a 1920x1080 monitor on HDMI, and
 an old 1366x768 monitor without a usable EDID on VGA. EDID, mode
-setting and the desktop work, at 59 frames per second on the link.
+setting in XRGB8888 and RGB565, plugging and unplugging monitors,
+system sleep, USB resets and the desktop work, with one frame per
+refresh on the link. With Mutter 51.1, which renders in XRGB2101010
+when it can, the missing 10-bit formats make it copy the frames on the
+GPU instead, and that copy path leaks a framebuffer per frame (Mutter
+issue #5101, fixed in Mutter's main branch, not yet in a release).
 The unplug, unbind, module removal and USB reset paths were also run
 under KASAN and lockdep against an emulated FL2000 on raw_gadget and
 dummy_hcd. Every patch builds without warnings with W=1 on top of
