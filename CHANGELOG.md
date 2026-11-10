@@ -5,6 +5,58 @@ History of the changes made to the driver since it was forked from
 behind each fix (symptoms, root causes, rejected theories) see
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+## Upstream preparation, VGA and review fixes (October–November 2026)
+
+The driver was reworked to be submitted to the mainline kernel (RFC v1 on
+dri-devel, 6 November 2026), and fixed on real hardware along the way.
+
+### Layout and build
+
+- The sources moved to `drivers/gpu/drm/fl2000/`, exactly as in the kernel
+  tree, and follow the current DRM API with no version guards. The top-level
+  `Makefile` builds them out of tree and translates the few names older 7.x
+  kernels spell differently (`compat/`). Kernels older than 7.1 are no longer
+  supported.
+- `drm_bridge_connector` and the DRM display helpers it needs, which PC
+  distribution kernels do not build, are compiled into `fl2000.ko` from the
+  kernel's own sources (`compat/drm-helpers/`).
+
+### New
+
+- Analog VGA output, next to HDMI, on adapters that have both connectors.
+- The 10-bit scanout formats Mutter 51 renders in are accepted, so GNOME keeps
+  scanning out its own buffers instead of falling back to a copy path that
+  leaked GPU memory.
+- System sleep and resume, also when the adapter loses power; USB resets no
+  longer unbind the driver, so the compositor does not see an unplug.
+- fbdev emulation, regular atomic plane/CRTC/encoder objects instead of the
+  simple display pipe, and a vblank timer.
+- The HDMI connector comes from `drm_bridge_connector`; the IT66121 is
+  acknowledged from the FL2000 interrupt instead of being polled over USB.
+
+### Fixes
+
+- Frames are kept in a shadow buffer, only damage is converted, and imported
+  framebuffers in VRAM are read with streaming loads (~8 ms instead of ~88 ms
+  per 1080p frame).
+- Every frame ends with a zero-length packet of its own, and the 64-bit word
+  swap follows the whole frame: modes such as 1366x768 were black or garbled.
+- Imported framebuffers are mapped, so amdgpu does not hand over split VRAM
+  (only the bottom ~10 % of the desktop showed at 1360/1366x768).
+- No more hangs on unplug: a URB left on its anchor after a failed submission,
+  and a DRM device parented to the I2C adapter, which blocked the USB hub
+  worker. Everything hangs off the binding of interface 0, without the
+  component framework, so `rmmod` and unbinding no longer leave freed state
+  behind.
+- The IT66121 is really probed on the I2C bus (the old check never read it),
+  and the EDID is read only through the FL2000 I2C engine.
+- Modes larger than the chip can take are rejected, the plane's source
+  rectangle is honoured, URB submission retries are bounded, and status events
+  are no longer lost.
+- The fixes of 6 November answer the review of the RFC by the Sashiko bot.
+  They, and the unplug, unbind and reset paths, were checked against an
+  emulated FL2000 in a VM under KASAN and lockdep (`scripts/vm-test/`).
+
 ## Port to kernel 7.x (2026)
 
 ### Refcounted DRM bridges (mandatory since kernel 6.16 / 7.x)

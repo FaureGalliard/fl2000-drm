@@ -20,3 +20,12 @@ spelling.txt
 .cache.mk
 .vscode-ctags
 .vscode/*
+outgoing/
+.compat-build/
+
+# Notes and settings of the coding assistant, kept local
+CLAUDE.md
+.claude/
+
+# Personal study notes
+docs/aprendizaje-fl2000*.pdf

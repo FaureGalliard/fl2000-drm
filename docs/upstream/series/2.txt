@@ -1,0 +1,22 @@
+drm/fl2000: Add ITE IT66121 HDMI transmitter support
+
+Probe the IT66121 on the FL2000 I2C bus and expose it as a DRM bridge.
+It attaches with DRM_BRIDGE_ATTACH_NO_CONNECTOR and reports the hot plug
+line and the EDID (DRM_BRIDGE_OP_DETECT and DRM_BRIDGE_OP_EDID), so the
+connector is the display driver's. The transmitter (input bus, AFE, AVI
+infoframe, HDMI/DVI mode) is programmed in atomic_enable, where the
+connector that tells HDMI from DVI is known. The EDID is kept while the
+monitor stays, since reading it over USB takes about a second.
+
+The EDID is read at address 0x50 with the FL2000 I2C engine. On the
+tested adapter, as on the Fresco Logic reference design, the monitor's
+DDC lines are wired to the FL2000 I2C bus, and the IT66121 DDC engine
+never completes. It could not work behind this I2C engine anyway, which
+transfers aligned dwords: every read of the DDC status register also
+pops a byte from the DDC FIFO, which is in the same dword. The HDCP
+engine holds that bus after a chip reset, so the driver releases it
+once before reading.
+
+The bridge is created and destroyed with the binding of the USB device.
+It is guarded with drm_bridge_enter(), since a DRM device that userspace
+keeps open after an unplug still has it in its encoder's chain.

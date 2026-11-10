@@ -1,12 +1,12 @@
 <div align="center">
 
-# 🖥️ FL2000 DRM — USB to HDMI on modern Linux
+# 🖥️ FL2000 DRM — USB to HDMI and VGA on modern Linux
 
-**Bring cheap Fresco Logic FL2000 USB 3.0 → HDMI adapters back to life on Linux kernel 7.x.**
+**Bring cheap Fresco Logic FL2000 USB 3.0 → HDMI/VGA adapters back to life on Linux kernel 7.x.**
 
 A native DRM/KMS driver: your compositor sees a real display, with EDID, atomic modesetting and hot-plug — no DisplayLink, no proprietary blobs.
 
-![Kernel](https://img.shields.io/badge/kernel-6.16%2B%20%7C%207.x-2ea043?logo=linux&logoColor=white)
+![Kernel](https://img.shields.io/badge/kernel-7.1%2B-2ea043?logo=linux&logoColor=white)
 [![License: GPL v2](https://img.shields.io/badge/license-GPL%20v2-blue)](LICENSE)
 ![Chipset](https://img.shields.io/badge/chipset-FL2000DX%20%2B%20IT66121-orange)
 ![USB ID](https://img.shields.io/badge/USB-1d5c%3A2000-555)
@@ -26,22 +26,35 @@ drivers stopped building years ago. This fork ports
 [klogg/fl2000_drm](https://github.com/klogg/fl2000_drm) to current kernels and
 fixes the bugs that kept it from ever lighting up a monitor:
 
-- **🐧 Builds on kernel 6.16 → 7.x** — refcounted DRM bridges, modern EDID API,
-  GEM SHMEM framebuffers. No version guards, no hacks.
+- **🐧 Builds on kernel 7.1 and newer** — written against the current DRM API,
+  with no version guards: the build translates the few names older 7.x kernels
+  spell differently, and bundles the DRM helpers distribution kernels leave out.
+- **📺 HDMI and VGA** — the HDMI output through the IT66121, and the analog VGA
+  output of adapters that have both connectors.
 - **🖼️ Real DRM/KMS device** — atomic modesetting, damage clips and hot-plug
   detection. GNOME, KDE and any Wayland/X11 compositor treat it like a normal
   output.
 - **📺 Reads your monitor's EDID** — native resolution instead of 1024x768
   fallback modes.
-- **🔌 Survives unplug and USB resets** — fixed the deadlocks, use-after-frees
-  and Oopses that took the whole kernel down on disconnect.
+- **🔌 Survives unplug, USB resets and suspend** — fixed the deadlocks,
+  use-after-frees and Oopses that took the whole kernel down on disconnect; a
+  USB reset or a suspend no longer looks like an unplug to the compositor.
+- **🚀 Zero-copy with GNOME** — it takes the framebuffers the compositor renders
+  on the GPU, including the 10-bit formats Mutter uses, and reads them at
+  ~8 ms per 1080p frame.
 - **⚡ Doesn't freeze your desktop** — pixel conversion no longer runs with
   interrupts disabled, so the rest of the system stays smooth while streaming.
 - **🔐 Secure Boot ready** — `install.sh` signs the module with a MOK key.
 
 > **Status:** works end-to-end on real hardware — GNOME on Wayland renders the
-> desktop at **1920x1080@60** on the external monitor. Open work is tracked in
-> [Known limitations](#-known-limitations).
+> desktop at **1920x1080@60** on HDMI and at the native 1366x768 of an old VGA
+> monitor. Open work is tracked in [Known limitations](#-known-limitations).
+>
+> **Upstream:** the driver is being submitted to the mainline kernel (RFC on
+> [dri-devel](https://lore.kernel.org/dri-devel/?q=fl2000), November 2026). The
+> version under review drops the 10-bit formats at the maintainers' request,
+> which makes Mutter 51.1 leak GPU memory until its fix is released, so this
+> branch keeps them for now.
 
 ---
 
@@ -50,6 +63,8 @@ fixes the bugs that kept it from ever lighting up a monitor:
 | Adapter | Chipset | USB ID | Status |
 |---|---|---|---|
 | Generic USB 3.0 → HDMI dongles (e.g. UGREEN) | Fresco Logic FL2000DX + ITE IT66121FN | `1d5c:2000` | ✅ 1920x1080@60 tested |
+| Dongles with HDMI **and** VGA connectors (e.g. UGREEN) | same | `1d5c:2000` | ✅ VGA up to 1366x768 tested |
+| VGA-only dongles (no IT66121) | FL2000DX | `1d5c:2000` | ❌ not supported |
 
 Check whether yours is one of them:
 
@@ -57,7 +72,8 @@ Check whether yours is one of them:
 lsusb -d 1d5c:2000
 ```
 
-Tested on Arch Linux, kernel 7.1.x, HP Pavilion 15 (amdgpu), LG 22MP55 monitor.
+Tested on Arch Linux, kernels 7.1.x and 7.2.x, HP Pavilion 15 (amdgpu), LG 22MP55
+monitor on HDMI and LG 19EN43 on VGA.
 Other boards with the same chips should work — reports are welcome in
 [Issues](https://github.com/FaureGalliard/fl2000-drm/issues).
 
@@ -82,7 +98,12 @@ git clone https://github.com/FaureGalliard/fl2000-drm.git && cd fl2000-drm && su
 ```
 
 `install.sh` compiles the module, signs it if Secure Boot is enabled, installs
-it to `/lib/modules/$(uname -r)/extra/` and loads it.
+it to `/lib/modules/$(uname -r)/extra/` and loads it. On a kernel series it has
+no bundled DRM helpers for yet, the first build downloads them from the stable
+kernel tree, so it needs internet access once (see `compat/README`).
+
+Out-of-tree modules belong to one kernel version: after a kernel update, run
+`sudo ./install.sh` again.
 
 <details>
 <summary>Manual install</summary>
@@ -94,7 +115,8 @@ sudo modprobe fl2000
 ```
 
 The IT66121 bridge driver is built **into** `fl2000.ko` — there is no separate
-`it66121.ko`.
+`it66121.ko`. The module needs `cec` and `drm_display_helper`, which every
+distribution kernel ships.
 
 </details>
 
@@ -118,11 +140,14 @@ dmesg | grep -i -e fl2000 -e it66121
 ```
 
 ```bash
-cat /sys/class/drm/card*-HDMI-*/status
+cat /sys/class/drm/card*-HDMI-*/status /sys/class/drm/card*-VGA-*/status
 ```
 
-You should see `EDID read ok` in `dmesg` and `connected` for the HDMI
-connector. Your desktop's display settings will now list the new monitor.
+You should see `[drm] Initialized fl2000` in `dmesg` and `connected` for the
+connector the monitor is on. The driver is quiet when things work; for every
+step of the probe, load it with `options fl2000 dyndbg=+p` in
+`/etc/modprobe.d/fl2000-debug.conf`. Your desktop's display settings will now
+list the new monitor.
 
 ---
 
@@ -132,7 +157,8 @@ connector. Your desktop's display settings will now list the new monitor.
 USB 3.0 ──▶ FL2000DX ──┬── I²C (over USB control transfers)
                        │        ├── IT66121 HDMI bridge  @ 0x4C
                        │        └── monitor DDC / EDID   @ 0x50
-                       ├── bulk EP1 OUT ── pixel stream ──▶ IT66121 ──▶ HDMI
+                       ├── bulk EP1 OUT ── pixel stream ──┬─▶ IT66121 ──▶ HDMI
+                       │                                  └─▶ DAC ──────▶ VGA
                        ├── interrupt EP3 ── hot-plug / status events
                        └── mass storage (virtual CD — ignored via quirk)
 ```
@@ -141,17 +167,23 @@ USB 3.0 ──▶ FL2000DX ──┬── I²C (over USB control transfers)
 compositor → DRM/KMS (fl2000_drm.c) → pixel repack (fl2000_streaming.c) → USB bulk URBs → FL2000 → IT66121 → monitor
 ```
 
+The sources live in `drivers/gpu/drm/fl2000/`, exactly as in the kernel tree;
+the top-level `Makefile` only builds them out of tree (with `compat/` for older
+7.x kernels).
+
 ```
-fl2000.h               shared definitions
-fl2000_drv.c           USB probe / disconnect, component master
-fl2000_drm.c           DRM device, display pipe, modesetting
-fl2000_streaming.c     framebuffer → USB pixel stream
-fl2000_i2c.c           I²C adapter over USB control transfers
-fl2000_interrupt.c     interrupt endpoint, hot-plug events
-fl2000_registers.[ch]  FL2000 register map (regmap)
-bridge/it66121_drv.c   IT66121 HDMI bridge + EDID readers
-scripts/               field test script
-docs/                  development notes and field test logs
+fl2000.h                 shared definitions
+fl2000_drv.c             USB probe / disconnect, suspend, resume and resets
+fl2000_drm.c             DRM device, planes, CRTC, HDMI encoder, modesetting
+fl2000_vga.c             analog VGA output: DAC encoder and connector
+fl2000_streaming.c       framebuffer → shadow frame → USB pixel stream
+fl2000_i2c.c             I²C adapter over USB control transfers
+fl2000_interrupt.c       interrupt endpoint, hot-plug events
+fl2000_registers.[ch]    FL2000 register map (regmap)
+fl2000_it66121.[ch]      IT66121 HDMI bridge
+scripts/                 field tests and register tools
+scripts/vm-test/         tests against an emulated FL2000 in a VM
+docs/                    development notes and field test logs
 ```
 
 The full hardware map, the meaning of every DDC status code and the history of
@@ -193,15 +225,17 @@ sudo mkinitcpio -P
 <details>
 <summary><b>Nothing happens after unplugging and replugging</b></summary>
 
-Hot replug frequently fails at the USB level: only the dongle's internal USB2
-hub re-enumerates and the FL2000's SuperSpeed function never returns to the
-bus. Leave it unplugged ~10 s before replugging, and check that it is back:
+Leave the adapter unplugged ~10 s before replugging, and check that it is back:
 
 ```bash
 lsusb -d 1d5c:2000
 ```
 
-Booting with the adapter already connected is the most reliable path.
+The driver comes back by itself after a replug (the colour bars of the field
+test show on the monitor), but GNOME may not show the output again: with
+Mutter 51.1 that depends on whether the adapter gets a new DRM node. Logging out
+and in brings it back. Booting with the adapter already connected is the most
+reliable path.
 
 </details>
 
@@ -214,9 +248,20 @@ The driver could not read the monitor's EDID. Check the log:
 dmesg | grep -i -e edid -e ddc
 ```
 
-`DDC not done (-110)` followed by `EDID read ok` is **normal** on this
-hardware (the IT66121 FIFO path fails, the direct path succeeds). See
-[Decoding the driver's DDC messages](docs/DEVELOPMENT.md#decoding-the-drivers-ddc-messages).
+`EDID read failed, using fallback modes` means the monitor did not answer on
+the DDC bus. For the details, load the module with `dyndbg=+p` (see
+[step 4](#4-reboot-with-the-adapter-connected-and-the-monitor-on)) and see
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+</details>
+
+<details>
+<summary><b>The monitor stays black</b></summary>
+
+Check first that the monitor is on the right input: some monitors leave the
+HDMI input while the signal is gone for a few seconds (the module reloading, the
+display manager stopping) and do not come back by themselves. Their input
+button brings the picture back.
 
 </details>
 
@@ -239,8 +284,10 @@ test and `dmesg` into `docs/field-test-HH_MM.log`.
 ## 🚧 Known limitations
 
 - Video only — HDMI audio is not implemented.
-- Frame pacing follows the USB transfer rate instead of the mode's refresh rate.
-- Hot replug depends on the dongle's SuperSpeed function re-enumerating (see
+- One monitor at a time: the chip has a single monitor sense input, so a VGA
+  monitor is not seen while one is on HDMI.
+- VGA-only adapters (without an IT66121) are not supported.
+- Hot replug under GNOME may need a new login (see
   [Troubleshooting](#-troubleshooting)).
 - Multiple adapters at once are untested.
 
@@ -250,8 +297,9 @@ test and `dmesg` into `docs/field-test-HH_MM.log`.
 
 Bug reports with a field test log are the most useful contribution — every fix
 in this driver came from a real log. Read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-before changing anything around locking, component lifetime or EDID; those
-areas have caused real crashes. Commits follow the
+before changing anything around locking, device lifetime or EDID; those
+areas have caused real crashes. Much of it can be tested without the adapter:
+see `scripts/vm-test/README`. Commits follow the
 [Conventional Commits](https://www.conventionalcommits.org/) style.
 
 ---
