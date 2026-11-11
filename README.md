@@ -145,7 +145,7 @@ apply. Regenerate it once:
 sudo mkinitcpio -P
 ```
 
-`scripts/fl2000-field-test.sh` also force-applies the quirk at runtime and
+`scripts/hw-test/fl2000-field-test.sh` also force-applies the quirk at runtime and
 unbinds usb-storage from the FL2000's virtual CD if it already claimed it.
 
 ### Adapter disconnects ~30 seconds after plugging in

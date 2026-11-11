@@ -8,8 +8,8 @@
 #
 # From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
 #
-#   sudo bash scripts/fl2000-pm-test.sh [module, by default the fl2000.ko of this tree]
-#   sudo bash scripts/fl2000-pm-test.sh /lib/modules/$(uname -r)/extra/fl2000.ko   # the installed one
+#   sudo bash scripts/hw-test/fl2000-pm-test.sh [module, by default the fl2000.ko of this tree]
+#   sudo bash scripts/hw-test/fl2000-pm-test.sh /lib/modules/$(uname -r)/extra/fl2000.ko   # the installed one
 #
 # Nothing is installed: at the end the installed module is loaded again and the display manager
 # started.
@@ -31,8 +31,8 @@ for tool in modetest usbreset rtcwake; do
 	command -v "$tool" > /dev/null || { echo "$tool is missing"; exit 1; }
 done
 
-REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
-LOG=$REPO/docs/field-test-pm-$(date +%H_%M).log
+REPO=$(dirname "$(dirname "$(dirname "$(readlink -f "$0")")")")
+LOG=$REPO/docs/logs/$(date +%F)_field-test-pm-$(date +%H_%M).log
 FIFO=$(mktemp -u)
 MT_OUT=$(mktemp)
 START=$(date '+%Y-%m-%d %H:%M:%S')

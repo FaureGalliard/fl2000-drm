@@ -32,7 +32,7 @@ Luego repetir lo de abajo.
 
 ## Lo demás
 
-Rama `fix/sashiko-v1`. En la VM todo pasa (`docs/vm-test-v2.log`), pero la VM no
+Rama `fix/sashiko-v1`. En la VM todo pasa (`docs/logs/vm-test-v2.log`), pero la VM no
 sabe nada del chip real. Esto es lo que solo se ve con el adaptador. Cada punto dice
 qué cambió, qué debería verse y qué mirar si no.
 
@@ -52,7 +52,7 @@ Reiniciar con el adaptador conectado. Para volver atrás: copiar
 ## 1. Arranca (lo primero y lo más arriesgado)
 
 ```bash
-scripts/post-boot-check.sh
+scripts/hw-test/post-boot-check.sh
 journalctl -k -b | grep -E 'IT66121|fl2000|EDID' | head -30
 ```
 
@@ -135,4 +135,4 @@ sudo systemctl start gdm
 
 ## Para terminar
 
-`sudo bash scripts/fl2000-field-test.sh` desde una TTY y añadir el log a `docs/`.
+`sudo bash scripts/hw-test/fl2000-field-test.sh` desde una TTY y añadir el log a `docs/`.

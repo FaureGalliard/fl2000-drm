@@ -24,7 +24,7 @@ generar los cuatro parches en otra rama y llevarlos encima de ese commit:
 ```bash
 cd ~/linux-drm-misc
 git checkout --detach 41ecf852c      # la base de la v1 (o un drm-misc-next más nuevo)
-BRANCH=fl2000-v2 CHECK_BUILD=1 ~/Projects/fl2000_drm_kernel7.1/scripts/make-upstream-series.sh . /tmp/fl2000-v2
+BRANCH=fl2000-v2 CHECK_BUILD=1 ~/Projects/fl2000_drm_kernel7.1/scripts/upstream/make-upstream-series.sh . /tmp/fl2000-v2
 git checkout fl2000-upstream
 git reset --hard HEAD~4                     # deja solo el commit de seguimiento de b4
 git cherry-pick 41ecf852c..fl2000-v2
@@ -109,7 +109,7 @@ Buena parte de esta preparación se hizo con ayuda de IA, así que la regla
 aplica. El script no añade ninguna etiqueta por defecto. Para incluir un
 trailer `Assisted-by:` (práctica habitual aunque ya no esté descrita en esos
 documentos):
-`ASSISTED_BY="AGENTE:MODELO" scripts/make-upstream-series.sh ...`, con el
+`ASSISTED_BY="AGENTE:MODELO" scripts/upstream/make-upstream-series.sh ...`, con el
 nombre y la versión exactos de la herramienta usada. La carta de presentación (`docs/upstream/cover-letter.txt`) ya lleva el párrafo
 de transparencia que pide `generated-content.rst`; ajústalo a lo que hiciste de
 verdad antes de enviar. El `Signed-off-by` que
@@ -169,7 +169,7 @@ make olddefconfig          # el .config ya tiene CONFIG_DRM_FL2000=m
 
 ```bash
 cd ~/Projects/fl2000_drm_kernel7.1
-CHECK_BUILD=1 scripts/make-upstream-series.sh ~/linux-drm-misc   # deja los .patch en ./outgoing
+CHECK_BUILD=1 scripts/upstream/make-upstream-series.sh ~/linux-drm-misc   # deja los .patch en ./outgoing
 ```
 
 El script copia `drivers/gpu/drm/fl2000/` al árbol, añade las líneas en
@@ -269,7 +269,7 @@ exactamente lo que imprima sobre el árbol actualizado.
 - Contestar a cada revisión (aunque sea "de acuerdo, lo cambio en v2").
 - No reenviar antes de ~1 semana salvo que lo pidan. Si nadie responde en 2-3
   semanas, un "ping" educado respondiendo al hilo está bien.
-- Para la siguiente versión: `VERSION=2 PREFIX="PATCH" scripts/make-upstream-series.sh ...`
+- Para la siguiente versión: `VERSION=2 PREFIX="PATCH" scripts/upstream/make-upstream-series.sh ...`
   (o `b4 prep` / `b4 send`, que lleva la cuenta solo), y añadir debajo de la
   línea `---` del parche un registro de cambios:
 

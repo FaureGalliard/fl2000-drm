@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prueba de campo del driver fl2000: recolecta toda la evidencia en un solo run.
 #
-# Uso:  sudo ./scripts/fl2000-field-test.sh
+# Uso:  sudo ./scripts/hw-test/fl2000-field-test.sh
 #
 # Recomendado: correrlo desde una TTY (Ctrl+Alt+F3) para que la prueba de
 # modeset no choque con el master DRM de GNOME. Tambien funciona desde la
@@ -9,17 +9,17 @@
 # el resto de la evidencia se captura igual).
 #
 # Con un monitor VGA: dejarlo conectado y encendido. Para probar otro modo que
-# el preferido: sudo FL2000_TEST_MODE=1366x768 ./scripts/fl2000-field-test.sh
+# el preferido: sudo FL2000_TEST_MODE=1366x768 ./scripts/hw-test/fl2000-field-test.sh
 # Varios modos en una pasada, separados por espacios (nombre o '#indice' de
 # 'modetest -c'):  sudo FL2000_TEST_MODE='1366x768 #14 800x600' ./scripts/...
 #
-# El resultado queda en docs/field-test-HH_MM.log — hacer commit y push.
+# El resultado queda en docs/logs/AAAA-MM-DD_field-test-HH_MM.log — hacer commit y push.
 
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 mkdir -p docs
-OUT="docs/field-test-$(date +%H_%M).log"
+OUT="docs/logs/$(date +%F)_field-test-$(date +%H_%M).log"
 exec > >(tee "$OUT") 2>&1
 
 step() { echo; echo "=== $* ==="; }
@@ -116,7 +116,7 @@ for e in /sys/class/drm/card*-*/edid; do
 done
 
 step "registros del chip (estado, deteccion de monitor, PLL)"
-python3 scripts/fl2000-reg.py status 2>&1 || echo "(no se pudieron leer los registros)"
+python3 scripts/dev/fl2000-reg.py status 2>&1 || echo "(no se pudieron leer los registros)"
 
 if [ "$FOUND" = 1 ]; then
 	CONN=$(modetest -M fl2000 -c 2>/dev/null | awk '/\<connected\>/{print $1; exit}')

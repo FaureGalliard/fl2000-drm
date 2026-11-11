@@ -3,7 +3,7 @@
 #
 # Turn this repository into a patch series for the Linux kernel.
 #
-# Usage: scripts/make-upstream-series.sh <linux-tree> [output-dir]
+# Usage: scripts/upstream/make-upstream-series.sh <linux-tree> [output-dir]
 #
 # <linux-tree> must be a git checkout of the tree the patches will be
 # applied to - for a DRM driver that is drm-misc-next:
@@ -36,7 +36,7 @@
 
 set -euo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LINUX="${1:?usage: $0 <linux-tree> [output-dir]}"
 OUT="$(realpath -m "${2:-$REPO/outgoing}")"
 DRV=drivers/gpu/drm/fl2000

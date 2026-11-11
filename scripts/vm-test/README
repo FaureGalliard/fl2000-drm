@@ -10,7 +10,7 @@ costs a reboot or a crash on the real thing: unplug, unbind, rmmod, USB resets, 
 and the frame layout, under KASAN, lockdep, kmemleak and fault injection.
 
 Kernel (a checkout with the driver in drivers/gpu/drm/fl2000/ and its Kconfig hook,
-such as what scripts/make-upstream-series.sh leaves, and with a clean source tree):
+such as what scripts/upstream/make-upstream-series.sh leaves, and with a clean source tree):
 
     make O=$KB x86_64_defconfig
     cat scripts/vm-test/kernel.config >> $KB/.config
@@ -32,7 +32,7 @@ where drm_mode_config_helper_suspend() is made to fail.
 
 To run the kernel the machine runs, with the very module that gets installed, if its
 distribution builds dummy_hcd, raw_gadget and 9p: see mk-distro-initrd.sh. The result of
-both is in docs/vm-test-v2.log.
+both is in docs/logs/vm-test-v2.log.
 
 To run another build of the module, say an older version to see a test catch a bug:
 

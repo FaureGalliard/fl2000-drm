@@ -3,7 +3,7 @@
 #
 # Regenerate docs/upstream/stages/*.diff: the reduced versions of
 # fl2000_drv.c, fl2000.h and the Makefile used by patches 1-3 of the
-# upstream series (see scripts/make-upstream-series.sh). Each stage is
+# upstream series (see scripts/upstream/make-upstream-series.sh). Each stage is
 # derived from the final sources by cutting the code that a later patch
 # adds, between textual anchors; if an anchor disappears this script fails
 # and the cut below needs updating.
@@ -12,7 +12,7 @@ import difflib
 import os
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DRV = os.path.join(REPO, 'drivers/gpu/drm/fl2000')
 OUT = os.path.join(REPO, 'docs/upstream/stages')
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Quick post-reboot health check of the fl2000 driver. Needs no root: it only
-# reads the journal, sysfs and lsusb. Usage: scripts/post-boot-check.sh [logfile]
+# reads the journal, sysfs and lsusb. Usage: scripts/hw-test/post-boot-check.sh [logfile]
 
 out=${1:-/dev/stdout}
 

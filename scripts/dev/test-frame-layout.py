@@ -12,7 +12,7 @@
 # convert the frame linearly, then swap the halves of each 64-bit word. The damage
 # conversion is also run with framebuffers larger than the frame they show.
 #
-#   python3 scripts/test-frame-layout.py [--mutate]
+#   python3 scripts/dev/test-frame-layout.py [--mutate]
 #
 # --mutate breaks the code on purpose (drops the word rounding of the rectangle
 # copy) to show that the test notices.
@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(REPO, 'drivers/gpu/drm/fl2000/fl2000_streaming.c')
 
 FUNCS = ['fl2000_copy_rect',

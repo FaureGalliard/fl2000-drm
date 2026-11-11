@@ -8,7 +8,7 @@
 #
 # From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
 #
-#   sudo bash scripts/fl2000-rgb565-test.sh [formats, by default XR24 RG16 XR24]
+#   sudo bash scripts/hw-test/fl2000-rgb565-test.sh [formats, by default XR24 RG16 XR24]
 #
 # The module is loaded from this tree and nothing is installed: at the end the installed module
 # is loaded again and the display manager started.
@@ -26,8 +26,8 @@ case "$(cat /proc/self/cgroup)" in
 	;;
 esac
 
-REPO=$(dirname "$(dirname "$(readlink -f "$0")")")
-LOG=$REPO/docs/field-test-rgb565-$(date +%H_%M).log
+REPO=$(dirname "$(dirname "$(dirname "$(readlink -f "$0")")")")
+LOG=$REPO/docs/logs/$(date +%F)_field-test-rgb565-$(date +%H_%M).log
 FIFO=$(mktemp -u)
 
 [ -f "$REPO/fl2000.ko" ] || { echo "no fl2000.ko: run make first"; exit 1; }
@@ -73,7 +73,7 @@ fi
 modetest -M fl2000 -c | awk '/\<connected\>/{print; f=1} f && /#0 /{print; exit}'
 
 reg() {
-	python3 "$REPO/scripts/fl2000-reg.py" read "$1" | grep -oE '0x[0-9a-fA-F]+' | tail -1
+	python3 "$REPO/scripts/dev/fl2000-reg.py" read "$1" | grep -oE '0x[0-9a-fA-F]+' | tail -1
 }
 
 show() {
