@@ -28,8 +28,9 @@ on its own:
   4. the KMS pipeline, which makes the display usable, including the
      analog VGA output of adapters that have both connectors
 
-It is posted as an RFC because there are design points I would like
-feedback on before doing the larger reworks:
+v1 was an RFC. This version answers its review and is meant to be
+applied, but some design points are still open and I would like your
+view on them; the first one could change the series:
 
 1. IT66121 support. The series carries its own small IT66121 bridge
    (fl2000_it66121.c) instead of reusing drivers/gpu/drm/bridge/

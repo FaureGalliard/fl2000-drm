@@ -2,6 +2,7 @@ Changes in v2, for the cover letter ("EDITME" of `b4 prep --edit-cover`). Check
 the hardware line against what was really tested before sending.
 
 Changes in v2:
+- Sent as a regular series: v1 was an RFC.
 - From the review of Thomas Zimmermann:
   - No cursor plane, and no blending in the driver.
   - No vblank timer, and so no vblank support.
