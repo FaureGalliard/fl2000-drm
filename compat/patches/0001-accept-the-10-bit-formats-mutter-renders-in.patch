@@ -3,9 +3,9 @@ Accept the 10-bit formats Mutter 51.1 renders in, out of tree only.
 The driver under review upstream takes XRGB8888 and RGB565 only, at the DRM
 maintainers' request. Mutter 51.1 renders in XRGB2101010, and when an output
 cannot take that it copies its frames through a path that leaks GPU memory
-until the desktop stalls (Mutter issue #5101, fixed in Mutter's main branch,
-not yet in a release). These formats are converted to RGB888 like XRGB8888.
-Remove this patch once a Mutter release has the fix.
+until the desktop stalls (Mutter issue #5101, fixed on Mutter's gnome-51 branch
+for 51.2). These formats are converted to RGB888 like XRGB8888.
+Remove this patch once distributions ship Mutter 51.2.
 
 diff --git a/fl2000.h b/fl2000.h
 index 9a8ee79..be54d99 100644

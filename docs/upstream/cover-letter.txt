@@ -95,7 +95,8 @@ system sleep, USB resets and the desktop work, with one frame per
 refresh on the link. With Mutter 51.1, which renders in XRGB2101010
 when it can, the missing 10-bit formats make it copy the frames on the
 GPU instead, and that copy path leaks a framebuffer per frame (Mutter
-issue #5101, fixed in Mutter's main branch, not yet in a release).
+issue #5101; the fix is on Mutter's stable branch for its next release,
+51.2).
 The unplug, unbind, module removal and USB reset paths were also run
 under KASAN and lockdep against an emulated FL2000 on raw_gadget and
 dummy_hcd. Every patch builds without warnings with W=1 on top of
