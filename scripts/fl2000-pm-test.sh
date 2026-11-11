@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0
 #
 # Does the picture come back after a USB reset and after system sleep? Shows colour bars with the
-# fl2000.ko of this tree, resets the adapter with usbreset, then suspends the laptop and lets the
+# fl2000.ko of this tree (or the module given), resets the adapter with usbreset, then suspends the laptop and lets the
 # RTC wake it. After each step it asks what is on the monitor, and logs whether the DRM node stayed
 # the same (a reset must not look like an unplug), the stream rate and what the kernel said.
 #
 # From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
 #
-#   sudo bash scripts/fl2000-pm-test.sh
+#   sudo bash scripts/fl2000-pm-test.sh [module, by default the fl2000.ko of this tree]
+#   sudo bash scripts/fl2000-pm-test.sh /lib/modules/$(uname -r)/extra/fl2000.ko   # the installed one
 #
 # Nothing is installed: at the end the installed module is loaded again and the display manager
 # started.
@@ -38,8 +39,9 @@ START=$(date '+%Y-%m-%d %H:%M:%S')
 QUESTION=0
 ANSWER=
 MT_PID=
+KO=${1:-$REPO/fl2000.ko}
 
-[ -f "$REPO/fl2000.ko" ] || { echo "no fl2000.ko: run make first"; exit 1; }
+[ -f "$KO" ] || { echo "no $KO: run make first"; exit 1; }
 
 restore() {
 	exec 9>&-
@@ -92,12 +94,12 @@ if ! rmmod fl2000; then
 	exit 1
 fi
 modprobe -a cec drm_display_helper i2c-dev
-if ! insmod "$REPO/fl2000.ko" dyndbg=+p; then
-	echo "cannot load $REPO/fl2000.ko"
+if ! insmod "$KO" dyndbg=+p; then
+	echo "cannot load $KO"
 	exit 1
 fi
 sleep 6
-echo "module of this tree, srcversion $(cat /sys/module/fl2000/srcversion)"
+echo "module $KO, srcversion $(cat /sys/module/fl2000/srcversion)"
 
 CONN=$(modetest -M fl2000 -c | awk '/\<connected\>/{print $1; exit}')
 if [ -z "$CONN" ]; then
