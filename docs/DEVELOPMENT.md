@@ -403,6 +403,14 @@ input it is on.
 
 verted sequence of writes.
 
+**The v2 driver with the 10-bit formats as an out-of-tree patch, in GNOME** (11 Nov, home, LG
+19EN43 on VGA, kernel 7.2.15, Mutter 51.1, module 14A68C7, `docs/logs/2026-11-11_post-boot-00_07.log`). This is the driver of v2
+plus `compat/patches/0001`, meant to be the one version for GitHub and the kernel. At 1280x720,
+where the v2 driver alone leaked about 245 MB/s on 6 Nov, the GTT read 108 MB four minutes after
+boot and 102 MB a little later, after some 140 s of rendering (28 frames per second on average,
+109 at most), and gnome-shell logged no "Zero-copy disabled". The patch does what it is for.
+Without vblank GNOME rendered up to 109 frames per second for a 60 Hz mode.
+
 **USB reset and system sleep with the module of v2** (10 Nov, office, LG on HDMI at 1920x1080,
 `scripts/hw-test/fl2000-pm-test.sh`, `docs/logs/2026-11-10_field-test-pm-14_48.log`; in the run of 14:46 the first answer
 should have been `i`). With modetest showing the colour bars, `usbreset 1d5c:2000` and an S3 sleep

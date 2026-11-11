@@ -1,0 +1,59 @@
+=== boot: 2026-11-11 00:03:25, kernel 7.2.15-arch1-1
+=== installed module
+14A68C7D0229BAAA4C545B2
+14A68C7D0229BAAA4C545B2
+=== USB
+Bus 002 Device 002: ID 1d5c:2000 Fresco Logic FL2000/FL2000DX VGA/DVI/HDMI Adapter
+=== DRM connectors
+  card0-HDMI-A-2: disconnected disabled modes= [driver]
+  card0-VGA-1: connected enabled modes=1024x768 [driver]
+  card1-eDP-1: connected enabled modes=1920x1080 [driver]
+  card1-HDMI-A-1: disconnected disabled modes= [driver]
+=== previous boot: last kernel lines (empty tail = hard lockup)
+Nov 11 00:03:16 archlinux kernel: watchdog: watchdog0: watchdog did not stop!
+Nov 11 00:03:16 archlinux systemd-shutdown[1]: Using hardware watchdog /dev/watchdog0: 'SP5100 TCO timer', version 0.
+Nov 11 00:03:16 archlinux systemd-shutdown[1]: Watchdog running with a hardware timeout of 10min.
+Nov 11 00:03:16 archlinux systemd-shutdown[1]: Syncing filesystems and block devices.
+Nov 11 00:03:16 archlinux systemd-shutdown[1]: Sending SIGTERM to remaining processes...
+=== this boot: fl2000 / it66121 / usb 1d5c
+Nov 11 00:03:27 archlinux kernel: usb 2-2: New USB device found, idVendor=1d5c, idProduct=2000, bcdDevice= 2.00
+Nov 11 00:03:36 archlinux kernel: fl2000: loading out-of-tree module taints kernel.
+Nov 11 00:03:36 archlinux kernel: fl2000: module verification failed: signature and/or required key missing - tainting kernel
+Nov 11 00:03:36 archlinux kernel: fl2000 2-2:1.0: Created FL2000 bridge I2C bus 5 at interface usb-0000:04:00.3-2
+Nov 11 00:03:36 archlinux kernel: i2c i2c-5: Detecting IT66121 at address 0x4C on FL2000 bridge I2C bus
+Nov 11 00:03:36 archlinux kernel: i2c i2c-5: IT66121 found, revision 1
+Nov 11 00:03:36 archlinux kernel: fl2000 2-2:1.0: Creating the FL2000 DRM device
+Nov 11 00:03:37 archlinux kernel: [drm] Initialized fl2000 0.0.1 for 2-2:1.0 on minor 0
+Nov 11 00:03:37 archlinux kernel: fl2000 2-2:1.0: [drm] fb1: fl2000drmfb frame buffer device
+Nov 11 00:03:37 archlinux kernel: usbcore: registered new interface driver fl2000
+=== this boot: errors and warnings mentioning the driver or USB
+Nov 11 00:03:27 archlinux kernel: tpm_crb_acpi MSFT0101:00: [Firmware Bug]: ACPI region does not cover the entire command/response buffer. [mem 0xda50d000-0xda50dfff flags 0x200] vs da50d000 4000
+Nov 11 00:03:27 archlinux kernel: tpm_crb_acpi MSFT0101:00: [Firmware Bug]: ACPI region does not cover the entire command/response buffer. [mem 0xda511000-0xda511fff flags 0x200] vs da511000 4000
+Nov 11 00:03:36 archlinux kernel: fl2000: loading out-of-tree module taints kernel.
+Nov 11 00:03:38 archlinux kernel: ACPI BIOS Error (bug): AE_AML_BUFFER_LIMIT, Index (0x000000032) is beyond end of object (length 0x32) (20260408/exoparg2-393)
+Nov 11 00:03:38 archlinux kernel: ACPI BIOS Error (bug): AE_AML_BUFFER_LIMIT, Field [D008] at bit offset/length 128/8 exceeds size of target Buffer (128 bits) (20260408/dsopcode-198)
+=== fence fallback (IRQ starvation symptom)
+0
+=== amdgpu bind failed
+0
+=== Stream lines (last 15)
+Nov 11 00:06:37 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:06:43 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:06:48 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:06:53 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 1 stalled, conv 7807 us (max 9372) over 921600 px
+Nov 11 00:06:58 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:03 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:08 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:13 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:18 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:23 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:28 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:33 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:38 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:43 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+Nov 11 00:07:48 archlinux kernel: usb 2-2: Stream: 60 sent/s, 0 rendered/s, 158 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+=== mutter on secondary GPU
+Nov 11 00:03:51 archlinux gnome-shell[2026]: Added device '/dev/dri/card0' (fl2000) using atomic mode setting.
+Nov 11 00:03:51 archlinux gnome-shell[2026]: Failed to initialize accelerated iGPU/dGPU framebuffer sharing: Not hardware accelerated
+=== GPU memory in GTT (flat at ~100 MB when fine; Mutter's copy path leaks it)
+  /sys/class/drm/card1/device/mem_info_gtt_used: 102 MB
