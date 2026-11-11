@@ -230,11 +230,15 @@ static uint32_t pattern(uint32_t x, uint32_t y)
 	return ((x * 7 + y * 13) & 0xff) | (((x >> 3) & 0xff) << 8) | ((y & 0xff) << 16);
 }
 
+/* An 8-bit channel widened to 10 bits */
+#define TEN(c) ((((c) & 0xFFu) << 2) | (((c) & 0xFFu) >> 6))
+
 static int cmd_show(char **a)
 {
 	int w = atoi(a[0]), h = atoi(a[1]), fw = atoi(a[2]), fh = atoi(a[3]);
 	int sx = atoi(a[4]), sy = atoi(a[5]), secs = atoi(a[6]);
-	uint32_t fourcc = !strcmp(a[7], "rg16") ? DRM_FORMAT_RGB565 : DRM_FORMAT_XRGB8888;
+	uint32_t fourcc = !strcmp(a[7], "rg16") ? DRM_FORMAT_RGB565 :
+			  !strcmp(a[7], "xr30") ? DRM_FORMAT_XRGB2101010 : DRM_FORMAT_XRGB8888;
 	struct fbuf f;
 	drmModeModeInfo m;
 	int ret;
@@ -249,6 +253,9 @@ static int cmd_show(char **a)
 			if (fourcc == DRM_FORMAT_RGB565)
 				((uint16_t *)f.map)[(size_t)y * (f.pitch / 2) + x] =
 					((p & 0xF80000) >> 8) | ((p & 0xFC00) >> 5) | ((p & 0xF8) >> 3);
+			else if (fourcc == DRM_FORMAT_XRGB2101010)
+				f.map[(size_t)y * (f.pitch / 4) + x] = TEN(p >> 16) << 20 |
+								       TEN(p >> 8) << 10 | TEN(p);
 			else
 				f.map[(size_t)y * (f.pitch / 4) + x] = p;
 		}

@@ -32,3 +32,24 @@ series then work offline, and the Makefile checks the files against
 SHA256SUMS. The helpers are not translated by the sed rules, since they come
 from the target kernel itself. Idea taken from klogg/fl2000_drm, which builds
 the same files for its distribution packages.
+
+Out-of-tree additions
+---------------------
+
+The patches in patches/ are applied, in order, to the copy in .compat-build/
+before the sed rules. They hold what users of the out-of-tree module need and
+the driver submitted upstream does not carry. Each says why it is there and
+when it can go. Keep them few and small: every fix belongs in
+drivers/gpu/drm/fl2000/, and a patch that no longer applies breaks the build.
+Regenerate one from a change made in the driver directory with
+
+  git diff --relative=drivers/gpu/drm/fl2000/
+
+(then restore the driver with git checkout), keeping its description above
+the diff.
+
+  0001-accept-the-10-bit-formats-mutter-renders-in.patch
+      XRGB2101010 and ARGB2101010, converted to RGB888. Mutter 51.1 renders
+      in them and leaks GPU memory through its copy path when an output
+      cannot take them (Mutter issue #5101). Goes once a Mutter release has
+      the fix.

@@ -83,6 +83,12 @@ basic() {
 	show_verify 1920 1080 1920 1080 0 0 xr24 3
 	show_verify 1366 768 1366 768 0 0 xr24 3
 	show_verify 1366 768 1366 768 0 0 rg16 2
+	# The 10-bit formats are an out-of-tree addition (compat/patches/)
+	if modetest -M fl2000 -p 2>/dev/null | grep -q XR30; then
+		show_verify 1366 768 1366 768 0 0 xr30 3
+	else
+		echo "no 10-bit formats in this build"
+	fi
 	scan T03
 
 	say "T04 framebuffer larger than the mode, with a source offset"
