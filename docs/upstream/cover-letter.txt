@@ -75,18 +75,18 @@ view on them; the first one could change the series:
 
 The rest of the pipeline follows the current helpers: regular atomic
 plane/CRTC/encoder objects with managed initialisation, GEM SHMEM with
-shadow-plane access and fbdev emulation through drm_client_setup(). There
-is no cursor plane and no vblank support. On the USB side the driver matches interface 0 and
-claims the other two, everything hangs off that binding, and resets and
-system sleep do not unbind it.
+shadow-plane access and fbdev emulation through drm_client_setup().
+There is no cursor plane and no vblank support. On the USB side the
+driver matches interface 0 and claims the other two, everything hangs
+off that binding, and resets and system sleep do not unbind it.
 
 Other known limitations: XRGB8888 goes out as RGB888, and modes the USB
 link can only carry in RGB565 (2560x1080 on USB 3.0, 640x480 on USB 2.0,
-as there is no compression) need a framebuffer in that format. RGB565 was
-seen working at 1280x720 on HDMI and 1024x768 on VGA, but those larger
-modes have not been tried; and adapters with a VGA
-connector only, without an IT66121, are not supported: the analog output
-is only added next to the HDMI one.
+as there is no compression) need a framebuffer in that format. RGB565
+was seen working at 1280x720 on HDMI and 1024x768 on VGA, but those
+larger modes have not been tried; and adapters with a VGA connector
+only, without an IT66121, are not supported: the analog output is only
+added next to the HDMI one.
 
 Tested on x86_64 (amdgpu laptop, GNOME Wayland) with a UGREEN USB 3.0
 adapter with HDMI and VGA connectors: a 1920x1080 monitor on HDMI, and
