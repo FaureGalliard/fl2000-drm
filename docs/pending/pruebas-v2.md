@@ -3,7 +3,7 @@
 ## Primero: lo que cambió por la revisión de Thomas Zimmermann
 
 Rama `fix/zimmermann-v1`. Instalar como abajo, guardando antes el módulo que funcionaba
-(`sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko ~/fl2000-sashiko.ko`). Por orden de
+(`sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko modules/fl2000-sashiko.ko`). Por orden de
 riesgo:
 
 1. **Fuga de memoria en GNOME (lo más importante).** Esto ya pasó: sin los formatos de
@@ -42,12 +42,12 @@ qué cambió, qué debería verse y qué mirar si no.
 cd ~/Projects/fl2000_drm_kernel7.1
 git checkout fix/sashiko-v1
 make clean && make
-sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko ~/fl2000-integration.ko   # para volver atrás
+sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko modules/fl2000-integration.ko   # para volver atrás
 sudo install -D -m 644 fl2000.ko /lib/modules/$(uname -r)/extra/fl2000.ko && sudo depmod -a
 ```
 
 Reiniciar con el adaptador conectado. Para volver atrás: copiar
-`~/fl2000-integration.ko` al mismo sitio, `sudo depmod -a` y reiniciar.
+`modules/fl2000-integration.ko` al mismo sitio, `sudo depmod -a` y reiniciar.
 
 ## 1. Arranca (lo primero y lo más arriesgado)
 
