@@ -7,6 +7,22 @@ Resume `Documentation/process/submitting-patches.rst`,
 `Documentation/gpu/introduction.rst` aplicados a este driver. Leer esos
 documentos antes del primer envío vale la pena; esto es el atajo.
 
+## Enviado: v2 (12 de noviembre de 2026, 03:34 UTC)
+
+`[PATCH v2 0/4] drm: Add Fresco Logic FL2000 USB display driver`, ya sin "RFC", a
+los mismos destinatarios que la v1. Enlace:
+<https://patch.msgid.link/20261111-fl2000-upstream-v2-0-201f87708cb0@gmail.com>.
+Es el driver de la rama `fix/zimmermann-v1` (todo lo que pidió Thomas Zimmermann y
+lo de Sashiko), sobre la misma base que la v1 (`41ecf852c`), porque el git de
+freedesktop devolvía 503; los cambios a archivos compartidos se comprobaron contra el
+drm-misc-next de ese día por la API. b4 la guarda en la etiqueta `sent/...-v2` y
+`fl2000-upstream` ya está en la revisión 3. Para una v3, el mismo procedimiento de
+abajo, partiendo de `HEAD~4` del commit de seguimiento.
+
+Al preparar la v2, `b4 prep --auto-to-cc` volvió a añadir los `To:`/`Cc:` al final de
+la carta, después del changelog, y salían como texto en el correo: revisar el
+`--reflect` antes de enviar y quitarlos con `b4 prep --edit-cover`.
+
 ## Enviado: RFC v1 (6 de noviembre de 2026, 02:34 UTC)
 
 `[PATCH RFC 0/4] drm: Add Fresco Logic FL2000 USB display driver`, enviado
