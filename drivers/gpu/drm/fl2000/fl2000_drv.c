@@ -36,7 +36,7 @@ struct fl2000_devs {
 	struct i2c_adapter *adapter;
 	struct drm_bridge *bridge;
 	struct fl2000_device *fdev;
-	/* The display was stopped for system sleep or a reset and has not been restarted yet */
+	/* The display was stopped for system sleep and has not been restarted yet */
 	bool suspended;
 };
 
@@ -162,8 +162,11 @@ static void fl2000_disconnect(struct usb_interface *interface)
  * System sleep. The USB core suspends the interfaces one by one, the last first, and resumes them
  * in order once the device is awake. The display is one thing for all three: stop it at the first
  * suspend, before any interface sleeps, and start it again at the first resume. The same callback
- * serves a reset-resume, after which the chips are set up from scratch: without one the USB core
- * would unbind and bind the driver again, which a running compositor sees as an unplug.
+ * serves a reset-resume, after which the chips are set up from scratch.
+ *
+ * There are no .pre_reset and .post_reset: the suspend and resume helpers of DRM expect userspace
+ * to be frozen, which it is not around a USB reset. Without them the USB core unbinds the driver
+ * and binds it again, as for the other USB display drivers.
  */
 static int fl2000_suspend(struct usb_interface *interface, pm_message_t message)
 {
@@ -190,17 +193,6 @@ static int fl2000_resume(struct usb_interface *interface)
 	return fl2000_drm_resume(devs->fdev);
 }
 
-/*
- * A reset of the USB device (the storage function of the adapter asks for one when it times out)
- * is the same as far as the display goes. Nonzero would make the USB core unbind the driver.
- */
-static int fl2000_pre_reset(struct usb_interface *interface)
-{
-	fl2000_suspend(interface, PMSG_SUSPEND);
-
-	return 0;
-}
-
 static struct usb_driver fl2000_driver = {
 	.name = KBUILD_MODNAME,
 	.probe = fl2000_probe,
@@ -208,8 +200,6 @@ static struct usb_driver fl2000_driver = {
 	.suspend = fl2000_suspend,
 	.resume = fl2000_resume,
 	.reset_resume = fl2000_resume,
-	.pre_reset = fl2000_pre_reset,
-	.post_reset = fl2000_resume,
 	.id_table = fl2000_id_table,
 	.supports_autosuspend = false,
 	.disable_hub_initiated_lpm = true,

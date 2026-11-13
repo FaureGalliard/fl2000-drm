@@ -27,8 +27,8 @@ python3 on the host:
 The last line of the suite is "### RESULT: n failures". The panic after it is init
 exiting while the VM powers off. Suites: all and archall (no fault injection, for a
 kernel without it), and what they are made of, see the end of init.sh. Standing alone:
-race; fbcon, with fbcon=map:0; two, with dummy_hcd.num=2; and suspfail, with a module
-where drm_mode_config_helper_suspend() is made to fail.
+race; fbcon, with fbcon=map:0; and two, with dummy_hcd.num=2. System sleep cannot be
+tested here: the emulator is a user process, frozen before the devices suspend.
 
 To run the kernel the machine runs, with the very module that gets installed, if its
 distribution builds dummy_hcd, raw_gadget and 9p: see mk-distro-initrd.sh. The result of

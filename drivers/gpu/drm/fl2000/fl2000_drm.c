@@ -656,7 +656,7 @@ void fl2000_drm_destroy(struct fl2000_device *fdev)
 }
 
 /**
- * fl2000_drm_suspend() - stop the display for system sleep or a USB reset
+ * fl2000_drm_suspend() - stop the display for system sleep
  * @fdev: the DRM device
  *
  * Called once for the device, before any of its interfaces is suspended. The USB core goes on with
@@ -683,7 +683,7 @@ int fl2000_drm_suspend(struct fl2000_device *fdev)
 }
 
 /**
- * fl2000_drm_resume() - bring the display back after system sleep or a USB reset
+ * fl2000_drm_resume() - bring the display back after system sleep
  * @fdev: the DRM device
  *
  * Called once for the device, when all of it is awake again, also after a reset-resume. The chips

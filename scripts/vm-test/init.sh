@@ -230,22 +230,19 @@ lifetime() {
 	sleep 1
 	scan T26
 
-	say "T27 USB reset while streaming: same device, no unbind, frames go on"
+	say "T27 USB reset while streaming: unbound and bound again, like an unplug and a replug"
 	C=$(card)
 	$T/fl2000-t show $C 1024 768 1024 768 0 0 20 xr24 & S=$!
 	sleep 3
-	f0=$(frames)
 	B=$(cat /sys/bus/usb/devices/${U%:*}/busnum); D=$(cat /sys/bus/usb/devices/${U%:*}/devnum)
 	$T/fl2000-t reset $B $D && pass "USBDEVFS_RESET" || fail "USBDEVFS_RESET"
 	sleep 5
-	[ "$(card)" = "$C" ] && pass "same DRM device after the reset" || fail "device changed: $C -> $(card)"
-	f1=$(frames)
-	[ "${f1:-0}" -gt "${f0:-0}" ] && pass "frames go on after the reset ($f0 -> $f1)" || fail "no frames after the reset ($f0 -> $f1)"
-	stats
-	ctl dump /run/frame.bin; sleep 0.5
-	python3 -I $T/verify_frame.py /run/frame.bin 1024 768 0 0 3 && pass "frame content after the reset" || fail "frame content after the reset"
+	[ -n "$(card)" ] && pass "a DRM device again after the reset ($C -> $(card))" || fail "no DRM device after the reset"
+	ls /sys/bus/usb/drivers/fl2000/ | grep -c ':1\.' | grep -q 3 && pass "three interfaces bound again" || fail "interfaces: $(ls /sys/bus/usb/drivers/fl2000/)"
+	# The client of the device that went away holds a file of it until it ends
 	kill $S 2>/dev/null; wait $S 2>/dev/null
 	sleep 1
+	HOLD=4 show_verify 1024 768 1024 768 0 0 xr24 3
 	scan T27
 }
 
@@ -443,28 +440,6 @@ two() {
 	scan T72
 }
 
-suspfail() {
-	say "T67 saving the display state fails (patched module): the reset still works and nothing is left running"
-	load
-	emu_start; wait_card || fail "no device"
-	U=$(ls /sys/bus/usb/drivers/fl2000 | grep ':1\.0$')
-	$T/fl2000-t show $(card) 1024 768 1024 768 0 0 8 xr24 & S=$!
-	sleep 3
-	B=$(cat /sys/bus/usb/devices/${U%:*}/busnum); D=$(cat /sys/bus/usb/devices/${U%:*}/devnum)
-	C=$(card)
-	$T/fl2000-t reset $B $D && pass "USBDEVFS_RESET" || fail "USBDEVFS_RESET"
-	sleep 1
-	dmesg | grep -E 'Cannot save the display|resume error|Cannot restore' | head -3
-	[ "$(card)" = "$C" ] && pass "same device" || fail "device changed"
-	f0=$(frames); sleep 1; f1=$(frames)
-	echo "frames after the failed reset: $f0 -> $f1 (the stream stays stopped until the next mode set)"
-	wait $S
-	HOLD=4 show_verify 1024 768 1024 768 0 0 xr24 3
-	scan T67
-	emu_stop; wait_nocard
-	scan T67-unplug
-}
-
 leaks() {
 	say "T50 leaks"
 	emu_stop; sleep 1
@@ -495,7 +470,6 @@ extra)	load; stress; emu_stop; load; emu_start; wait_card; faults; leaks;;
 huge)	load; emu_start; sleep 6; ls /dev/dri; $T/fl2000-t hugemode /dev/dri/card0; echo "hugemode exit $?"; sleep 2; dmesg | grep -E 'KASAN|BUG:|Oops|general protection' | head -8; emu_stop;;
 i2c0)	load; emu_start; wait_card; I=$(grep -l 'FL2000 bridge' /sys/bus/i2c/devices/i2c-*/name | head -1 | xargs dirname | xargs basename); $T/fl2000-t i2c0 /dev/$I; echo "i2c0 exit $?"; dmesg | grep -E 'KASAN|BUG:|Oops|general protection' | head -8;;
 oldrmmod) load; emu_start; wait_card; rmmod fl2000; echo "rmmod exit $?"; sleep 1; emu_stop; sleep 2; dmesg | grep -E 'KASAN|BUG:|Oops|general protection|Unable to handle|unable to handle' | head -8;;
-suspfail) suspfail;;
 race) race;;
 two) two;;
 fbcon) fbcon;;
