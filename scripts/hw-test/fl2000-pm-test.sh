@@ -1,10 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 #
-# Does the picture come back after a USB reset and after system sleep? Shows colour bars with the
-# fl2000.ko of this tree (or the module given), resets the adapter with usbreset, then suspends the laptop and lets the
-# RTC wake it. After each step it asks what is on the monitor, and logs whether the DRM node stayed
-# the same (a reset must not look like an unplug), the stream rate and what the kernel said.
+# Does the picture come back after system sleep and after a USB reset? Shows colour bars with the
+# fl2000.ko of this tree (or the module given), suspends the laptop and lets the RTC wake it, then
+# resets the adapter with usbreset, which unbinds the driver and binds it again. After each step it
+# asks what is on the monitor, and logs the DRM node (sleep keeps it), the stream rate and what the
+# kernel said.
 #
 # From a TTY (Ctrl+Alt+F3), with the session saved, as it stops the display manager:
 #
@@ -101,49 +102,59 @@ fi
 sleep 6
 echo "module $KO, srcversion $(cat /sys/module/fl2000/srcversion)"
 
-CONN=$(modetest -M fl2000 -c | awk '/\<connected\>/{print $1; exit}')
-if [ -z "$CONN" ]; then
-	echo "no monitor connected"
-	exit 1
-fi
+# bars: colour bars from modetest on the connected output, until bars_stop
+bars() {
+	CONN=$(modetest -M fl2000 -c | awk '/\<connected\>/{print $1; exit}')
+	if [ -z "$CONN" ]; then
+		echo "  no monitor connected"
+		return 1
+	fi
+	mkfifo "$FIFO"
+	modetest -M fl2000 -s "$CONN:#0@XR24" < "$FIFO" > "$MT_OUT" 2>&1 &
+	MT_PID=$!
+	exec 9> "$FIFO"
+}
+
+# modetest leaves when its input ends, also when its device went away
+bars_stop() {
+	exec 9>&-
+	wait "$MT_PID" 2>/dev/null
+	MT_PID=
+	rm -f "$FIFO"
+	grep -E 'setting mode|failed|error' "$MT_OUT"
+}
 
 echo
 echo "=== 1. colour bars: wait about 10 s"
-mkfifo "$FIFO"
-modetest -M fl2000 -s "$CONN:#0@XR24" < "$FIFO" > "$MT_OUT" 2>&1 &
-MT_PID=$!
-exec 9> "$FIFO"
+bars || exit 1
 sleep 10
-grep -E 'setting mode|failed|error' "$MT_OUT"
 CARD=$(card)
 state
 ask "bars before anything"
 
 echo
-echo "=== 2. USB reset: the picture blinks, then wait about 10 s"
-usbreset 1d5c:2000
-sleep 10
-state
-[ "$(card)" = "$CARD" ] || echo "  the DRM node changed from $CARD: the reset looked like an unplug"
-ask "bars after the USB reset"
-
-echo
-echo "=== 3. suspend: the laptop sleeps now and wakes by itself in about 20 s"
+echo "=== 2. suspend: the laptop sleeps now and wakes by itself in about 20 s"
 echo "  (if it does not wake up, a short press of the power button)"
 sleep 3
 rtcwake -m mem -s 20
 echo "  back from sleep at $(date +%T)"
 sleep 10
 state
-[ "$(card)" = "$CARD" ] || echo "  the DRM node changed from $CARD"
+[ "$(card)" = "$CARD" ] || echo "  the DRM node changed from $CARD: system sleep should keep the binding"
 ask "bars after waking up"
+bars_stop
 
 echo
-echo "=== modetest"
-exec 9>&-
-wait "$MT_PID"
-MT_PID=
-grep -vE '^$' "$MT_OUT"
+echo "=== 3. USB reset: the driver is unbound and bound again, as for an unplug; wait about 20 s"
+usbreset 1d5c:2000
+sleep 10
+echo "  DRM node of the adapter: $CARD before the reset, $(card) after it"
+echo "  interfaces bound: $(ls /sys/bus/usb/drivers/fl2000/ 2>/dev/null | grep -c ':1\.')"
+bars || exit 1
+sleep 10
+state
+ask "bars after the USB reset, with the driver bound again"
+bars_stop
 
 echo
 echo "=== what the kernel said"
