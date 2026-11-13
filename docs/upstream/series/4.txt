@@ -29,9 +29,10 @@ Register the DRM device from the probe, and connect the pieces:
 - fbdev emulation
 - the FL2000 interrupt endpoint, which reports monitor and IT66121
   events and triggers a hotplug event
-- system sleep and USB resets, which stop the display and start it again
-  without unbinding: the compositor does not see an unplug. The chips
-  may have lost power, so they are set up from scratch
+- system sleep, which stops the display and starts it again. The chips
+  may have lost power, so they are set up from scratch. A USB reset
+  unbinds and binds the driver again, as for the other USB display
+  drivers: the suspend helpers expect userspace to be frozen
 
 Tested on x86_64 with a UGREEN USB 3.0 adapter with HDMI and VGA
 connectors (FL2000DX + IT66121FN): a 1920x1080 monitor on HDMI and an

@@ -52,7 +52,7 @@ if mk != makefile(final_objs):
 # --- fl2000_drv.c, patches 2 and 3: IT66121 bridge, no DRM device ---
 d2 = drv
 d2 = cut(d2, '\tstruct fl2000_device *fdev;\n')
-d2 = cut(d2, '\t/* The display was stopped for system sleep or a reset and has not been restarted yet */\n'
+d2 = cut(d2, '\t/* The display was stopped for system sleep and has not been restarted yet */\n'
          '\tbool suspended;\n')
 d2 = cut(d2, '\tdevs->fdev = fl2000_drm_create(', '\tusb_set_intfdata(interface, devs);')
 d2 = cut(d2, 'err_release_interfaces:\n', 'err_destroy_bridge:')
@@ -79,8 +79,6 @@ d2 = cut(d2, '/*\n * System sleep. The USB core suspends the interfaces one by o
          '}\n'
          '\n')
 d2 = cut(d2, '\t.reset_resume = fl2000_resume,\n')
-d2 = cut(d2, '\t.pre_reset = fl2000_pre_reset,\n')
-d2 = cut(d2, '\t.post_reset = fl2000_resume,\n')
 
 # --- fl2000_drv.c, patch 1: no bridge either ---
 d1 = d2

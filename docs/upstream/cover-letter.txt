@@ -78,7 +78,8 @@ plane/CRTC/encoder objects with managed initialisation, GEM SHMEM with
 shadow-plane access and fbdev emulation through drm_client_setup().
 There is no cursor plane and no vblank support. On the USB side the
 driver matches interface 0 and claims the other two, everything hangs
-off that binding, and resets and system sleep do not unbind it.
+off that binding, which system sleep keeps and a USB reset unbinds and
+binds again.
 
 Other known limitations: XRGB8888 goes out as RGB888, and modes the USB
 link can only carry in RGB565 (2560x1080 on USB 3.0, 640x480 on USB 2.0,

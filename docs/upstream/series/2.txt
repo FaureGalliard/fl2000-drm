@@ -5,8 +5,8 @@ It attaches with DRM_BRIDGE_ATTACH_NO_CONNECTOR and reports the hot plug
 line and the EDID (DRM_BRIDGE_OP_DETECT and DRM_BRIDGE_OP_EDID), so the
 connector is the display driver's. The transmitter (input bus, AFE, AVI
 infoframe, HDMI/DVI mode) is programmed in atomic_enable, where the
-connector that tells HDMI from DVI is known. The EDID is kept while the
-monitor stays, since reading it over USB takes about a second.
+connector that tells HDMI from DVI is known. The EDID is read from the
+monitor whenever the connector is probed.
 
 The EDID is read at address 0x50 with the FL2000 I2C engine. On the
 tested adapter, as on the Fresco Logic reference design, the monitor's

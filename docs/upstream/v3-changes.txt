@@ -1,0 +1,20 @@
+Changes in v3, for the cover letter ("EDITME" of `b4 prep --edit-cover`). Check
+the hardware line against what was really tested before sending.
+
+Changes in v3:
+- A USB reset unbinds and binds the driver again, as for gud, udl and
+  gm12u320. .pre_reset and .post_reset used the suspend and resume
+  helpers, which expect userspace to be frozen: a running compositor
+  could race drm_mode_config_reset(), and an error in .post_reset left
+  the device without a driver.
+- The register helpers return their errors, and the probe, the chip
+  setup and resume check them; the mode set logs them.
+- Log a failed monitor status read before leaving the bridge guard, as
+  the I2C client goes with the USB device.
+- Send whole frames after a mode set that keeps the buffers but changes
+  the geometry, instead of replaying damage of the old one.
+- Report the monitor events that a status read during connector
+  detection took, and acknowledge the IT66121 for them.
+- Patch 2's commit message no longer says that the EDID is kept.
+
+All of these come from the Sashiko review of v2.

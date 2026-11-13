@@ -428,6 +428,31 @@ state writes to them and needs the register caches dropped first; only the inter
 moved after it. The HDMI encoder keeps `mode_valid` next to the CRTC's `mode_fixup`,
 as it filters the modes that are offered.
 
+## Review of v2 by Sashiko (12 November 2026)
+
+v2 went out on 12 November at 03:34 UTC as a regular series; the Sashiko bot answered the
+four patches within 26 minutes with nine findings. Each was checked against the code
+before changing anything (branch `fix/sashiko-v2`):
+
+| Finding | Verdict | Done |
+|---|---|---|
+| USB reset callbacks race `drm_mode_config_reset()` with ioctls (High) | Real: `drm_atomic_helper_resume()` resets every state before taking a lock, which is fine for system sleep, where userspace is frozen, and not around a USB reset | `.pre_reset`/`.post_reset` removed: a reset unbinds and binds again, as for gud, udl, gm12u320 and appletbdrm, none of which has the callbacks |
+| An error from `.post_reset` leaves the device without a driver | Real: the USB core rebinds only the interface that failed, and the driver matches interface 0 | Gone with the callbacks |
+| Register helpers return 0 whatever the transfer did | Real, minor | They return the first error; probe, chip setup and resume check it, the mode set logs it |
+| `it66121_bridge_detect()` logs with the I2C client after leaving the bridge guard | Real, a narrow window at unplug | The message is written inside the guard |
+| Damage of the old geometry replayed after a mode set that keeps the buffers | Not visible: the full-frame damage of the mode set came last and covered it | Hardened anyway: a geometry change puts the kept buffers on the full-copy path |
+| Sink events taken by the status read in VGA detection never reported | Real: the IT66121 stays unacknowledged and hot plug falls back to the 10 s poll | The detection queues the interrupt work; the work is disabled until `fl2000_intr_start()`, which runs it once |
+| Patch 2's message says the EDID is kept | Real, stale since the review of Thomas Zimmermann | Text fixed |
+| Duplicate IT66121 driver; devres on a client without a driver | The first is question 1 of the cover letter. The second is not a bug: `device_release()` frees the devres of a device that never had a driver, and adv7511 puts a devm regmap on its ancillary clients the same way | No change |
+| A failed `drm_mode_config_helper_suspend()` leaves the CRTC unprogrammed after resume | Real, only if the suspend helper fails; every driver using the helpers shares it, and ours does not warn on resume | No change |
+
+Tested in the VM: 102 checks on the Arch kernel (7.2.15) with the out-of-tree module and 107
+under KASAN, lockdep and kmemleak with the upstream code, all passing and with nothing logged;
+the reset test now checks that the device comes back and shows frames. The suite that made the
+suspend helper fail through a reset is gone, and system sleep cannot be tested in the VM, as the
+emulator is a user process frozen before the devices suspend. On the adapter: to do before v3
+(a USB reset with GNOME running, system sleep, a cold boot).
+
 ## Decoding the driver's DDC messages
 
 `it66121_wait_ddc_ready()` logs the raw `IT66121_DDC_STATUS` (0x16) register:
