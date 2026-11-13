@@ -61,6 +61,14 @@ int fl2000_intr_monitor_connected(struct fl2000_intr *intr)
 	if (ret)
 		return ret;
 
+	/*
+	 * The read took the events with it: have them reported, and the IT66121 acknowledged,
+	 * which the interrupt endpoint may never ask for now. Before fl2000_intr_start() the work
+	 * is disabled and this does nothing; the events wait for it.
+	 */
+	if (status & FL2000_SINK_EVENTS)
+		queue_work(intr->work_queue, &intr->work);
+
 	if (fl2000_force_connect_active(intr->regmap))
 		return 0;
 
@@ -139,6 +147,8 @@ struct fl2000_intr *fl2000_intr_create(struct usb_device *usb_dev, struct regmap
 	intr->regmap = regmap;
 	intr->drm = drm;
 	INIT_WORK(&intr->work, &fl2000_intr_work);
+	/* No hotplug event before the device is registered: fl2000_intr_start() enables it */
+	disable_work(&intr->work);
 	atomic_set(&intr->events, 0);
 
 	ret = -ENOMEM;
@@ -179,7 +189,7 @@ err_destroy:
 void fl2000_intr_quiesce(struct fl2000_intr *intr)
 {
 	usb_poison_urb(intr->urb);
-	cancel_work_sync(&intr->work);
+	disable_work_sync(&intr->work);
 }
 
 /**
@@ -191,7 +201,7 @@ void fl2000_intr_quiesce(struct fl2000_intr *intr)
 void fl2000_intr_suspend(struct fl2000_intr *intr)
 {
 	usb_kill_urb(intr->urb);
-	cancel_work_sync(&intr->work);
+	disable_work_sync(&intr->work);
 }
 
 /**
@@ -207,9 +217,14 @@ int fl2000_intr_start(struct fl2000_intr *intr)
 {
 	int ret;
 
+	enable_work(&intr->work);
+
 	ret = usb_submit_urb(intr->urb, GFP_KERNEL);
 	if (ret)
 		dev_err(&intr->usb_dev->dev, "URB submission failed (%d)\n", ret);
+
+	/* Report what reads of the status took in the meantime */
+	queue_work(intr->work_queue, &intr->work);
 
 	return ret;
 }
