@@ -238,6 +238,12 @@ int it66121_hpd_connected(struct drm_bridge *bridge)
 		return -ENODEV;
 
 	ret = regmap_field_read(priv->hpd, &val);
+	/*
+	 * Before leaving the guard: the client goes with the USB device. Not bridge->dev: the
+	 * chip, not the DRM device, failed to answer.
+	 */
+	if (ret)
+		dev_err_ratelimited(&priv->client->dev, "Cannot get monitor status (%d)\n", ret);
 	drm_bridge_exit(idx);
 	if (ret)
 		return ret;
@@ -304,7 +310,6 @@ static int it66121_get_edid_block(void *context, u8 *buf, unsigned int block, si
 static enum drm_connector_status it66121_bridge_detect(struct drm_bridge *bridge,
 						       struct drm_connector *connector)
 {
-	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
 	int ret = it66121_hpd_connected(bridge);
 
 	if (ret > 0)
@@ -314,11 +319,8 @@ static enum drm_connector_status it66121_bridge_detect(struct drm_bridge *bridge
 	if (ret == -ENODEV)
 		return connector_status_disconnected;
 
-	if (ret < 0) {
-		/* Not bridge->dev: the chip, not the DRM device, failed to answer */
-		dev_err_ratelimited(&priv->client->dev, "Cannot get monitor status (%d)\n", ret);
+	if (ret < 0)
 		return connector_status_unknown;
-	}
 
 	return connector_status_disconnected;
 }
