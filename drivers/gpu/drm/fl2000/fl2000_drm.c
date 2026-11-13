@@ -431,22 +431,68 @@ static const struct drm_plane_funcs fl2000_plane_funcs = {
  * accesses, by the EDID read or the IT66121 regmap at any moment, and it would not survive a reset
  * or a write to its control register in the middle.
  */
-static void fl2000_reset_locked(struct fl2000_device *fdev)
+static int fl2000_reset_locked(struct fl2000_device *fdev)
 {
+	int ret;
+
 	i2c_lock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
-	fl2000_reset(fdev->regmap);
+	ret = fl2000_reset(fdev->regmap);
 	i2c_unlock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
+
+	return ret;
 }
 
 /* Bring the chip to where it can be used, at bind time or when it may have lost power */
-static void fl2000_chip_setup(struct fl2000_device *fdev)
+static int fl2000_chip_setup(struct fl2000_device *fdev)
 {
-	i2c_lock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
-	fl2000_reset(fdev->regmap);
-	fl2000_usb_magic(fdev->regmap);
-	i2c_unlock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
+	int ret;
 
-	fl2000_enable_sink_interrupts(fdev->regmap);
+	i2c_lock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
+	ret = fl2000_reset(fdev->regmap);
+	if (!ret)
+		ret = fl2000_usb_magic(fdev->regmap);
+	i2c_unlock_bus(fdev->adapter, I2C_LOCK_SEGMENT);
+	if (ret)
+		return ret;
+
+	return fl2000_enable_sink_interrupts(fdev->regmap);
+}
+
+/* Program the FL2000 for a mode: each step is a USB control transfer, stop at the first failure */
+static int fl2000_program_mode(struct fl2000_device *fdev, struct fl2000_pll *pll,
+			       struct fl2000_timings *timings, unsigned int bytes_pix)
+{
+	struct regmap *regmap = fdev->regmap;
+	int ret;
+
+	ret = fl2000_set_pll(regmap, pll);
+	if (ret)
+		return ret;
+
+	/* Reset FL2000 and confirm PLL settings */
+	ret = fl2000_reset_locked(fdev);
+	if (ret)
+		return ret;
+
+	ret = fl2000_set_timings(regmap, timings);
+	if (ret)
+		return ret;
+
+	/* Pixel format according to number of bytes per pixel */
+	ret = fl2000_set_pixfmt(regmap, bytes_pix);
+	if (ret)
+		return ret;
+
+	ret = fl2000_set_transfers(regmap);
+	if (ret)
+		return ret;
+
+	/* The reset may have cleared them, and monitors are to be heard of at all times */
+	ret = fl2000_enable_sink_interrupts(regmap);
+	if (ret)
+		return ret;
+
+	return fl2000_afe_magic(regmap);
 }
 
 /* Runs before the bridge is enabled: the IT66121 is programmed with the FL2000 clocking it */
@@ -454,7 +500,6 @@ static void fl2000_crtc_mode_set_nofb(struct drm_crtc *crtc)
 {
 	struct drm_device *drm = crtc->dev;
 	struct fl2000_device *fdev = to_fl2000_device(drm);
-	struct regmap *regmap = fdev->regmap;
 	const struct drm_display_mode *mode = &crtc->state->mode;
 	const struct drm_display_mode *adjusted_mode = &crtc->state->adjusted_mode;
 	struct fl2000_timings timings;
@@ -486,27 +531,12 @@ static void fl2000_crtc_mode_set_nofb(struct drm_crtc *crtc)
 	timings.vsync_width = adjusted_mode->vsync_end - adjusted_mode->vsync_start;
 	timings.vstart = adjusted_mode->vtotal - adjusted_mode->vsync_start + 1;
 
-	/* Set PLL settings */
-	fl2000_set_pll(regmap, &pll);
+	/* Too late to fail the commit: say so, the stream itself does not depend on it */
+	ret = fl2000_program_mode(fdev, &pll, &timings, bytes_pix);
+	if (ret)
+		drm_err(drm, "Cannot program the mode (%d)\n", ret);
 
-	/* Reset FL2000 and confirm PLL settings */
-	fl2000_reset_locked(fdev);
-
-	/* Set timings settings */
-	fl2000_set_timings(regmap, &timings);
-
-	/* Pixel format according to number of bytes per pixel */
-	fl2000_set_pixfmt(regmap, bytes_pix);
-
-	/* Configure frame transfers */
-	fl2000_set_transfers(regmap);
-
-	/* The reset may have cleared them, and monitors are to be heard of at all times */
-	fl2000_enable_sink_interrupts(regmap);
-
-	fl2000_afe_magic(regmap);
-
-	/* Too late to fail the commit: without buffers the stream just does not start */
+	/* Without buffers the stream just does not start */
 	ret = fl2000_stream_mode_set(fdev->stream, mode->hdisplay, mode->vdisplay, bytes_pix);
 	if (ret)
 		drm_err(drm, "Cannot allocate the stream buffers (%d)\n", ret);
@@ -702,7 +732,11 @@ int fl2000_drm_resume(struct fl2000_device *fdev)
 	it66121_resume(fdev->bridge);
 
 	/* The same order as in fl2000_drm_create() */
-	fl2000_chip_setup(fdev);
+	ret = fl2000_chip_setup(fdev);
+	if (ret) {
+		drm_err(&fdev->drm, "Cannot set the chip up after sleep (%d)\n", ret);
+		return ret;
+	}
 
 	/* There is nothing to restore if saving the state failed */
 	if (fdev->drm.mode_config.suspend_state) {
@@ -858,7 +892,11 @@ struct fl2000_device *fl2000_drm_create(struct usb_interface *interface, struct 
 
 	drm_mode_config_reset(drm);
 
-	fl2000_chip_setup(fdev);
+	ret = fl2000_chip_setup(fdev);
+	if (ret) {
+		drm_err(drm, "Cannot set the chip up (%d)\n", ret);
+		goto err_destroy_intr;
+	}
 
 	/*
 	 * Probe the connector before userspace can see the device. A compositor

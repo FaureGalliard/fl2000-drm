@@ -108,8 +108,13 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 	}
 
 	/* The IT66121 is looked for with the I2C engine, ready as for reading the EDID */
-	fl2000_reset(devs->regmap);
-	fl2000_usb_magic(devs->regmap);
+	ret = fl2000_reset(devs->regmap);
+	if (!ret)
+		ret = fl2000_usb_magic(devs->regmap);
+	if (ret) {
+		dev_err(&interface->dev, "Cannot set the FL2000 up (%d)\n", ret);
+		return ret;
+	}
 
 	devs->bridge = it66121_create(devs->adapter);
 	if (IS_ERR(devs->bridge))
