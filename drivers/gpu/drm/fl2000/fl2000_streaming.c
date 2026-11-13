@@ -694,6 +694,13 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 		stream->shadow_seq++;
 
 		stream->buf_size = size;
+	} else if (width != stream->width || height != stream->height ||
+		   bytes_pix != stream->bytes_pix) {
+		/*
+		 * The buffers stay, but the damage logged so far was recorded under the old
+		 * geometry: put every buffer out of its reach, onto the full-copy path.
+		 */
+		stream->shadow_seq += FL2000_DAMAGE_LOG;
 	}
 
 	stream->bytes_pix = bytes_pix;
