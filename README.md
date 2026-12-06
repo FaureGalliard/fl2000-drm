@@ -66,7 +66,7 @@ fixes the bugs that kept it from ever lighting up a monitor:
 |---|---|---|---|
 | Generic USB 3.0 → HDMI dongles (e.g. UGREEN) | Fresco Logic FL2000DX + ITE IT66121FN | `1d5c:2000` | ✅ 1920x1080@60 tested |
 | Dongles with HDMI **and** VGA connectors (e.g. UGREEN) | same | `1d5c:2000` | ✅ VGA up to 1366x768 tested |
-| VGA-only dongles (no IT66121) | FL2000DX | `1d5c:2000` | ❌ not supported |
+| VGA-only dongles (no IT66121) | FL2000DX | `1d5c:2000` | ❔ untested (see below) |
 
 Check whether yours is one of them:
 
@@ -292,7 +292,10 @@ test and `dmesg` into `docs/logs/YYYY-MM-DD_field-test-HH_MM.log`.
 - Video only — HDMI audio is not implemented.
 - One monitor at a time: the chip has a single monitor sense input, so a VGA
   monitor is not seen while one is on HDMI.
-- VGA-only adapters (without an IT66121) are not supported.
+- VGA-only adapters (without an IT66121) are untested: no such dongle has been
+  available. For now the driver does not bind when it finds no IT66121; the VGA
+  output itself does not need it, so support is likely a small change.
+  Reports are welcome.
 - After a hot replug or a USB reset, GNOME may need a new login to show the
   output again (see [Troubleshooting](#-troubleshooting)).
 - No hardware cursor plane: the compositor draws the pointer into the frame.
