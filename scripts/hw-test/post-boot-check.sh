@@ -1,6 +1,6 @@
 #!/bin/bash
 # Quick post-reboot health check of the fl2000 driver. Needs no root: it only
-# reads the journal, sysfs and lsusb. Usage: scripts/post-boot-check.sh [logfile]
+# reads the journal, sysfs and lsusb. Usage: scripts/hw-test/post-boot-check.sh [logfile]
 
 out=${1:-/dev/stdout}
 
@@ -41,5 +41,9 @@ echo "=== Stream lines (last 15)"
 journalctl -k -b --no-pager | grep "Stream:" | tail -15
 
 echo "=== mutter on secondary GPU"
-journalctl -b --user --no-pager 2>/dev/null | grep -iE "fl2000|secondary GPU|Not hardware accelerated|udmabuf|card[0-9].*fail" | tail -15
+journalctl -b --user --no-pager 2>/dev/null | grep -iE "fl2000|secondary GPU|Not hardware accelerated|udmabuf|card[0-9].*fail|zero-copy" | tail -15
+echo "=== GPU memory in GTT (flat at ~100 MB when fine; Mutter's copy path leaks it)"
+for f in /sys/class/drm/card*/device/mem_info_gtt_used; do
+	[ -e "$f" ] && echo "  $f: $(($(cat "$f") / 1048576)) MB"
+done
 } >"$out" 2>&1

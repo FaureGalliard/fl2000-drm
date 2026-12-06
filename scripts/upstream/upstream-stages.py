@@ -3,7 +3,7 @@
 #
 # Regenerate docs/upstream/stages/*.diff: the reduced versions of
 # fl2000_drv.c, fl2000.h and the Makefile used by patches 1-3 of the
-# upstream series (see scripts/make-upstream-series.sh). Each stage is
+# upstream series (see scripts/upstream/make-upstream-series.sh). Each stage is
 # derived from the final sources by cutting the code that a later patch
 # adds, between textual anchors; if an anchor disappears this script fails
 # and the cut below needs updating.
@@ -12,7 +12,7 @@ import difflib
 import os
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DRV = os.path.join(REPO, 'drivers/gpu/drm/fl2000')
 OUT = os.path.join(REPO, 'docs/upstream/stages')
 
@@ -51,12 +51,12 @@ if mk != makefile(final_objs):
 
 # --- fl2000_drv.c, patches 2 and 3: IT66121 bridge, no DRM device ---
 d2 = drv
-d2 = cut(d2, '\tstruct fl2000_drm_if *drm_if;\n')
-d2 = cut(d2, '\t/* The display was stopped for system sleep or a reset and has not been restarted yet */\n'
+d2 = cut(d2, '\tstruct fl2000_device *fdev;\n')
+d2 = cut(d2, '\t/* The display was stopped for system sleep and has not been restarted yet */\n'
          '\tbool suspended;\n')
-d2 = cut(d2, '\tdevs->drm_if = fl2000_drm_create(', '\tusb_set_intfdata(interface, devs);')
+d2 = cut(d2, '\tdevs->fdev = fl2000_drm_create(', '\tusb_set_intfdata(interface, devs);')
 d2 = cut(d2, 'err_release_interfaces:\n', 'err_destroy_bridge:')
-d2 = cut(d2, '\tfl2000_drm_destroy(devs->drm_if);\n')
+d2 = cut(d2, '\tfl2000_drm_destroy(devs->fdev);\n')
 # no DRM device to suspend yet: the callbacks only keep the driver bound across sleep
 d2 = cut(d2, '/*\n * System sleep. The USB core suspends the interfaces one by one',
          'static struct usb_driver fl2000_driver = {',
@@ -79,8 +79,6 @@ d2 = cut(d2, '/*\n * System sleep. The USB core suspends the interfaces one by o
          '}\n'
          '\n')
 d2 = cut(d2, '\t.reset_resume = fl2000_resume,\n')
-d2 = cut(d2, '\t.pre_reset = fl2000_pre_reset,\n')
-d2 = cut(d2, '\t.post_reset = fl2000_resume,\n')
 
 # --- fl2000_drv.c, patch 1: no bridge either ---
 d1 = d2

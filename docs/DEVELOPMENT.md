@@ -45,7 +45,7 @@ The UGREEN dongle has an HDMI and a VGA connector; the chip's DAC drives the
 VGA one from the same pixel stream. `fl2000_vga.c` adds a `DRM_MODE_ENCODER_DAC`
 encoder and a `DRM_MODE_CONNECTOR_VGA` connector on the one CRTC, the two
 encoders being clones of each other. Measured on the real adapter with
-`scripts/fl2000-reg.py` and an LG 19EN43 (1366x768, old, flaky EDID):
+`scripts/dev/fl2000-reg.py` and an LG 19EN43 (1366x768, old, flaky EDID):
 
 - **Status register 0x8000 bit 29 (`MONITOR_STATUS`) follows the VGA cable**
   (0x280000c1 with the cable, 0x08000000 without), and the chip powers its PLL
@@ -62,7 +62,7 @@ encoders being clones of each other. Measured on the real adapter with
   cleared when the CRTC is disabled. HDMI has always run with it set.
 - Reading 0x8000 clears its event bits. Everything that reads it goes through
   `fl2000_intr_read_status()`, which latches the events until the interrupt work
-  reports them; `scripts/fl2000-reg.py watch` steals events while it runs.
+  reports them; `scripts/dev/fl2000-reg.py watch` steals events while it runs.
 - **The EDID of the LG monitor cannot be read at 0x50** (I²C status 15, NAK)
   even while the chip's own EDID detector reports a monitor (status bit 28) and
   an image is shown. Old monitors often have no usable EDID; Windows needed
@@ -105,7 +105,7 @@ encoders being clones of each other. Measured on the real adapter with
     nothing followed. The vendor driver sends a separate zero-length URB after
     every frame and no `URB_ZERO_PACKET` (`fl2000_bulk.c`, `fl2000_render.c` in
     github.com/FrescoLogic/FL2000); the driver now does the same (commit
-    627c569). **Verified on hardware on 5 Nov** (`field-test-19_03.log`): every
+    627c569). **Verified on hardware on 5 Nov** (`2026-11-05_field-test-19_03.log`): every
     test mode now runs at one frame per refresh (1366x768 at both clocks 59/60
     sent/s, 800x600 and 848x480 60), and the colour bars show at 1366x768
     (both), 1360x768, 800x600 and 1024x768; 848x480 gave 'no signal', which with
@@ -125,7 +125,7 @@ encoders being clones of each other. Measured on the real adapter with
     is not seeing frame ends, whatever the monitor shows; the field test prints
     the last `Stream:` line after each test mode for this reason.
   - **Fixed (ea3ea23, verified 5 Nov): GNOME at 1360x768 and 1366x768** showed
-    only the bottom ~10 %. `scripts/fl2000-dump-fb.c` proved the compositor's
+    only the bottom ~10 %. `scripts/dev/fl2000-dump-fb.c` proved the compositor's
     buffer was right (AR30 imported, pitch 5632). With the shmem no-map import
     amdgpu kept it in VRAM and `ttm_bo_vmap()` mapped one linear range placed
     to end at its highest VRAM block, so a buffer split over blocks read right
@@ -162,7 +162,7 @@ encoders being clones of each other. Measured on the real adapter with
   converters swapped the 32-bit halves of the 64-bit words from the start of
   each *line*, which is only right when a line is a multiple of 8 bytes (4098
   bytes at 1366 pixels). The swap now follows the offset in the frame, and
-  `scripts/test-frame-layout.py` checks the real functions against an
+  `scripts/dev/test-frame-layout.py` checks the real functions against an
   independent conversion (about half the bytes were wrong at 1366 and 854).
 
 Known limits: adapters with only a VGA connector and no IT66121 are not
@@ -192,7 +192,7 @@ what the hardware test has to look at:
   only probed on hotplug events and by userspace. No `DRM_BRIDGE_OP_HPD`: the
   IT66121 interrupt reaches the host through the FL2000 interrupt endpoint,
   which still sends a device-wide hotplug event (`fl2000_drm_hotplug()`).
-- **The EDID cache stays in the bridge**: `.edid_read` hands out a copy and
+- (No longer so since the review of 6 Nov, kept for the history.) **The EDID cache stays in the bridge**: `.edid_read` hands out a copy and
   reads again only when `.detect` saw HPD low, so the one-read-per-connection
   fix for the desktop stall is kept. The connector calls `.detect` before every
   EDID request.
@@ -253,7 +253,7 @@ off. What it found, and what stands now:
   returned -ENODEV before any transfer: the first address was always "found",
   with or without a chip. Our own logs had it all along (`Adapter does not support
   I2C functions properly` right before a working bridge,
-  `docs/field-test-15_04.log`). The read now really runs, for the first time on
+  `docs/logs/2026-10-27_field-test-15_04.log`). The read now really runs, for the first time on
   hardware, and at the very start of the probe. If an adapter does not come up,
   look here first: `No IT66121 found` in the log.
 - **The EDID FIFO path is gone.** See "Decoding the driver's DDC messages". Each
@@ -282,7 +282,7 @@ off. What it found, and what stands now:
   HDMI while driving it reported an empty VGA connector as connected until the
   mode set on it cleared the force. The earlier tests hid it, plugging VGA right
   after.
-- **The cursor is blended as premultiplied.** The formula was for straight alpha,
+- (The cursor plane went with the review of Thomas Zimmermann.) **The cursor is blended as premultiplied.** The formula was for straight alpha,
   and compositors hand over premultiplied sprites: antialiased edges came out too
   dark. Not found by the review; it asked for the blend mode property, which the
   core now warns about (`pixel format with alpha exposed but blend mode not
@@ -294,7 +294,7 @@ userspace, on `raw_gadget` and `dummy_hcd` in a VM (branch `test/vm-harness`,
 frames that reach the bulk endpoint byte by byte. It ran on two kernels, with the
 driver unmodified: drm-misc-next with KASAN, lockdep, kmemleak and fault injection,
 and the real Arch 7.2.11 with the very `fl2000.ko` that gets installed, compat
-helpers included. About 100 checks pass on each (`docs/vm-test-v2.log`): frames for
+helpers included. About 100 checks pass on each (`docs/logs/vm-test-v2.log`): frames for
 every format and width, damage clips and framebuffers larger than the mode, cursor,
 legacy and atomic page flips at the refresh rate, hot plug, unplug while streaming
 with the file open, replug, `rmmod` and then unplug, loading with the adapter
@@ -325,6 +325,133 @@ What was checked and rejected or left alone:
   to be restored at all.
 - *The in-tree `ite-it66121`*: left to the maintainers' answer to question 1 of the
   cover letter (`docs/pending/it66121-in-tree.md`).
+
+## Review of the RFC by Thomas Zimmermann (6 November 2026)
+
+First human review, of patch 4/4 of v1, and all of it was done, on `fix/zimmermann-v1`.
+What it undid, and why that was there, as it may come back as a question:
+
+- **Cursor plane.** It existed because Mutter leaves the pointer on the hardware cursor
+  of the primary GPU, where it never reaches this output. His answer: fix the compositor.
+- **Vblank timer.** For virtual displays for now. Without vblank the atomic helpers
+  complete the events at once, and only USB flow control paces the link. Measured in the
+  VM: atomic flips at 356 Hz in a 79 Hz mode (79.3 before), `modetest -v` at 146 Hz (59.94
+  before), so a client that waits for events is not paced by them any more.
+- **EDID cache.** It avoided a stall of about a second per probe with the mode config
+  locked. His answer: the helpers manage this.
+- **10-bit formats.** See the bug history: without them Mutter 51 goes down a copy path
+  that leaks (issue #5101) and the desktop stalled after ~30 min. They are not native,
+  so they do not belong by his rule. **To be measured**: docs/pending/pruebas-v2.md.
+- **Automatic RGB565.** The stream used to choose it when RGB888 did not fit. Now the
+  framebuffer says, and with XRGB8888 such a mode fails in the plane check.
+
+**RGB565 on the adapter (6 Nov).** It works on both outputs: colour bars in XR24 and RG16 from
+`modetest`, and XR24 again after RG16, with the installed module and with the one of the review,
+answered on the spot: VGA at 1024x768 (`docs/logs/2026-11-06_field-test-bars-15_45.log`, 135 and 90 MB/s) and HDMI at
+1280x720 on a monitor of 520x290 mm that the IT66121 drives as DVI (`docs/logs/2026-11-06_field-test-bars-15_57.log`,
+158 and 105 MB/s).
+
+**The width of the timing fields cannot be read back.** Writing all ones to 0x8008-0x8014 reads back
+all ones, reserved bits included: the registers keep the 32 bits, so a function that finds the limit
+from the hardware cannot work this way. The 12 bits come from the definitions of Artem Mygaiev's driver.
+
+**The GTT leak and the stale copy buffers are Mutter's, fixed in its main branch, not yet released.**
+Issue #5101 (open as of 6 Nov), reported on a DisplayLink output: the primary-GPU copy path of 51.1
+never releases the framebuffer it creates per frame; "Release temporary framebuffers after copying"
+fixes it. In that path 51.1 also rotates through three dumb buffers and copies only the newest damage,
+so a reused buffer is old outside of it; merge request 5300 fixes that too. Both went in on 15 Oct, and
+51.1 was tagged on 12 Oct.
+
+**Pointer trails with no cursor plane (6 Nov).** Those stale buffers, read by this driver as the
+bounding box of the damage (`drm_atomic_helper_damage_merged()`) and with a few more pixels for the
+alignment of the streaming loads: the corners of the box around the old and new pointer come from a
+buffer with older pointers in it. Now each rectangle is read, and only its pixels are converted. In
+the VM a stale framebuffer with two clips gave 12477 wrong pixels before and none after (T09). Whether
+this was all of it is to be seen in GNOME: `docs/logs/*_field-test-trails-*.log`. The first blind run says
+nothing: at 1366x768 both modules were clean and the GTT stayed at 40 MB with the pointer moving at
+80 to 90 frames per second, while at 1280x720 the same movement leaked 245 MB/s that morning, and at
+1920x1080 it leaked too. It looks like Mutter's GPU copy failing at 1366x768, whose dumb buffer pitch
+of 5464 is not a multiple of 256, and falling back to its CPU copy, which reads whole frames: no leak
+and no stale buffers. That the mode decides is measured (`docs/logs/2026-11-06_field-test-trails-17_10.log`: 5.6 GB in
+about 20 s at 1280x720, in both runs), why is a supposition. That run was still clean with both modules,
+with only the pointer moving (about 1200 px of damage). With a terminal updating on that monitor as
+well it was clean again with both modules, in a run that leaked too (`docs/logs/2026-11-06_field-test-trails-17_16.log`).
+So the trails were not reproduced in any of the six blind runs, on VGA at home, and that this is what
+caused them is not shown. They were seen on that same monitor that morning, as traces of the pointer
+(a black one) left along its path, in a session where the adapter had been replugged two minutes
+before. That is the difference left: the log shows one full frame after the replug (07:08:03), so two
+of the three new dumb buffers only ever got pointer rectangles, while a GNOME that starts with the
+adapter there repaints many full frames first and fills all three. Whether that matters is to be seen,
+with a replug in the blind test. The fix stays for what is shown: the driver read pixels outside of
+the damage.
+
+**10 Nov, office, LG 22MP55 on HDMI at 1920x1080** (`docs/logs/2026-11-10_field-test-bars-08_44.log`): black with the
+installed module too, in every format, also 40 s in and with modetest fed as in the first runs. Every
+FL2000 and IT66121 register read is the same as with GNOME showing its desktop a minute before, and
+the frame rate and data rate are right: the FL2000 is programmed alike. The LG was the monitor looked
+at. (The IT66121 values in these dumps equal the FL2000's I2C data registers 0x8024 and 0x8028, so they
+may be the engine's last transfer rather than the chip's regist**Black at the office, solved: the LG was on its other input** (`docs/logs/2026-11-10_field-test-lg-14_27.log`, 10 Nov,
+module of this tree). At 1920x1080, 1280x720, 1024x768 and 1920x1080 again the LG stayed black, its menu
+named an input other than HDMI (it has VGA and HDMI), and pressing its input button brought up the
+colour bars, at every mode (the first phase ended before the button was pressed). The answers in the
+log are "black" and "another input" because they were given before pressing it. So the black runs at
+the office (`docs/logs/2026-11-06_field-test-rgb565-13_45.log` on, `docs/logs/2026-11-10_field-test-bars-08_44.log`) say nothing about
+the driver or the modules. Presumably the LG leaves HDMI while the signal is gone for a few seconds
+(gdm stopped, module reloaded) and does not come back by itself; the first runs that showed the bars
+would be ones where it had not left yet. Before reading anything into a black monitor, check which
+input it is on.
+
+verted sequence of writes.
+
+**The v2 driver with the 10-bit formats as an out-of-tree patch, in GNOME** (11 Nov, home, LG
+19EN43 on VGA, kernel 7.2.15, Mutter 51.1, module 14A68C7, `docs/logs/2026-11-11_post-boot-00_07.log`). This is the driver of v2
+plus `compat/patches/0001`, meant to be the one version for GitHub and the kernel. At 1280x720,
+where the v2 driver alone leaked about 245 MB/s on 6 Nov, the GTT read 108 MB four minutes after
+boot and 102 MB a little later, after some 140 s of rendering (28 frames per second on average,
+109 at most), and gnome-shell logged no "Zero-copy disabled". The patch does what it is for.
+Without vblank GNOME rendered up to 109 frames per second for a 60 Hz mode.
+
+**USB reset and system sleep with the module of v2** (10 Nov, office, LG on HDMI at 1920x1080,
+`scripts/hw-test/fl2000-pm-test.sh`, `docs/logs/2026-11-10_field-test-pm-14_48.log`; in the run of 14:46 the first answer
+should have been `i`). With modetest showing the colour bars, `usbreset 1d5c:2000` and an S3 sleep
+woken by the RTC both brought the bars back by themselves, without touching the monitor; the DRM
+node stayed `card0`, modetest kept running and the stream was back at 59 frames/s within 6 s of
+the reset and 4 s of the wake-up, with nothing logged but the reset itself. (The bars of the first
+question needed the LG's input button, as gdm had stopped and the module been reloaded before.)
+Unlike on 5 Nov, the laptop kept the adapter powered through S3 this time (no reset of 2-3 on
+resume), so the chip did not really lose its registers; `.resume`, `.reset_resume` and
+`.post_reset` are the same function, which drops the caches and sets the chips up either way.
+
+What did not change, and goes back to him as an explanation: the chips are set up before
+`drm_mode_config_helper_resume()` (he was not sure about the order), as restoring the
+state writes to them and needs the register caches dropped first; only the interrupts
+moved after it. The HDMI encoder keeps `mode_valid` next to the CRTC's `mode_fixup`,
+as it filters the modes that are offered.
+
+## Review of v2 by Sashiko (12 November 2026)
+
+v2 went out on 12 November at 03:34 UTC as a regular series; the Sashiko bot answered the
+four patches within 26 minutes with nine findings. Each was checked against the code
+before changing anything (branch `fix/sashiko-v2`):
+
+| Finding | Verdict | Done |
+|---|---|---|
+| USB reset callbacks race `drm_mode_config_reset()` with ioctls (High) | Real: `drm_atomic_helper_resume()` resets every state before taking a lock, which is fine for system sleep, where userspace is frozen, and not around a USB reset | `.pre_reset`/`.post_reset` removed: a reset unbinds and binds again, as for gud, udl, gm12u320 and appletbdrm, none of which has the callbacks |
+| An error from `.post_reset` leaves the device without a driver | Real: the USB core rebinds only the interface that failed, and the driver matches interface 0 | Gone with the callbacks |
+| Register helpers return 0 whatever the transfer did | Real, minor | They return the first error; probe, chip setup and resume check it, the mode set logs it |
+| `it66121_bridge_detect()` logs with the I2C client after leaving the bridge guard | Real, a narrow window at unplug | The message is written inside the guard |
+| Damage of the old geometry replayed after a mode set that keeps the buffers | Not visible: the full-frame damage of the mode set came last and covered it | Hardened anyway: a geometry change puts the kept buffers on the full-copy path |
+| Sink events taken by the status read in VGA detection never reported | Real: the IT66121 stays unacknowledged and hot plug falls back to the 10 s poll | The detection queues the interrupt work; the work is disabled until `fl2000_intr_start()`, which runs it once |
+| Patch 2's message says the EDID is kept | Real, stale since the review of Thomas Zimmermann | Text fixed |
+| Duplicate IT66121 driver; devres on a client without a driver | The first is question 1 of the cover letter. The second is not a bug: `device_release()` frees the devres of a device that never had a driver, and adv7511 puts a devm regmap on its ancillary clients the same way | No change |
+| A failed `drm_mode_config_helper_suspend()` leaves the CRTC unprogrammed after resume | Real, only if the suspend helper fails; every driver using the helpers shares it, and ours does not warn on resume | No change |
+
+Tested in the VM: 102 checks on the Arch kernel (7.2.15) with the out-of-tree module and 107
+under KASAN, lockdep and kmemleak with the upstream code, all passing and with nothing logged;
+the reset test now checks that the device comes back and shows frames. The suite that made the
+suspend helper fail through a reset is gone, and system sleep cannot be tested in the VM, as the
+emulator is a user process frozen before the devices suspend. On the adapter: to do before v3
+(a USB reset with GNOME running, system sleep, a cold boot).
 
 ## Decoding the driver's DDC messages
 
@@ -408,9 +535,9 @@ State on the `integration` branch after the work of that day:
   bug table). `usb_hub_wq` no longer blocks, the dongle re-enumerates, rebinds,
   reads the EDID and streams again.
 - **The driver works after a replug on its own.** From a TTY,
-  `scripts/fl2000-field-test.sh` showed the colour bars on the monitor after an
-  unplug/replug cycle (`field-test-15_04.log`). The kernel `udev` events are the
-  expected ones (`field-udev-replug-14_41.log`: remove of the connector and card,
+  `scripts/hw-test/fl2000-field-test.sh` showed the colour bars on the monitor after an
+  unplug/replug cycle (`2026-10-27_field-test-15_04.log`). The kernel `udev` events are the
+  expected ones (`2026-11-03_field-udev-replug-14_41.log`: remove of the connector and card,
   then add of the new card and connector, `change HOTPLUG=1`).
 - **After `pacman -Syu` on 29 Oct 2026 (kernel 7.1.8 -> 7.2.11, Mutter 50.4 ->
   51.1, gnome-shell 51.1, Mesa 26.2.6)** the driver did not load: out-of-tree
@@ -492,6 +619,12 @@ commenter there describes the same DRM-parent/`i2c_del_adapter()` deadlock.
   board regardless of timing; the wiring is different (see Hardware map). It was
   removed in November 2026: behind this I2C engine, which reads whole dwords, each
   poll of the DDC status (0x16) also pops the DDC FIFO (0x17).
+
+- *RGB565 is black because the watermark reset and the format bit share a write* (6 Nov): the vendor
+  driver and klogg's fork write them apart, and klogg's says they must not share one. RGB565 shows
+  with everything in one write, on VGA and on HDMI.
+- *Reading the registers takes the picture away* (6 Nov): it stays after reading all of them, the
+  status register included, on VGA and on HDMI.
 
 ## Verifying kernel APIs
 

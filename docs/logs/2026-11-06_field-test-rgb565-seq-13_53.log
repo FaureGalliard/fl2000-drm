@@ -1,0 +1,60 @@
+=== Fri Nov  6 01:53:07 PM -05 2026, kernel 7.2.11-arch1-1, commit e15c01c
+
+################ sequence 0: the driver as it is, all in one write
+
+=== question 1 of 8, XR24: wait about 12 s
+PXCLK 0x0010039c, STATUS 0x380a62c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 1, XR24: b
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== question 2 of 8, RG16: wait about 12 s
+PXCLK 0x001003dc, STATUS 0x380a62c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 2, RG16: b
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== question 3 of 8, XR24: wait about 12 s
+PXCLK 0x0010039c, STATUS 0x380a62c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 3, XR24: b
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ sequence 1: as klogg and the vendor, one write per step, output never off
+
+=== question 4 of 8, XR24: wait about 12 s
+PXCLK 0x0010039c, STATUS 0x380a6ac1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 4, XR24: b
+Stream: 60 sent/s, 0 rendered/s, 356 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== question 5 of 8, RG16: wait about 12 s
+PXCLK 0x001003dc, STATUS 0x380a66c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 5, RG16: b
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== question 6 of 8, XR24: wait about 12 s
+PXCLK 0x0010039c, STATUS 0x380a66c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 6, XR24: b
+Stream: 59 sent/s, 0 rendered/s, 355 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ sequence 3: what works for XR24 as it is, then the 565 bit in another write
+
+=== question 7 of 8, RG16: wait about 12 s
+PXCLK 0x001003dc, STATUS 0x380a62c1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 7, RG16: b
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+################ sequence 4: the same with the 555 bit: the colours may look a bit off
+
+=== question 8 of 8, RG16: wait about 12 s
+PXCLK 0x8010039c, STATUS 0x380a5ec1
+  monitor of the adapter? c = colour bars, b = black, g = garbled, n = no signal: 
+answer for question 8, RG16: b
+Stream: 59 sent/s, 0 rendered/s, 237 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== kernel complaints
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-rgb565-seq-13_53.log

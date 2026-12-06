@@ -36,7 +36,7 @@ salen de leer el código de cada repositorio en esa fecha.
 - **Compila en el kernel en desarrollo (7.4).** En el ciclo 7.4 se quitaron
   los callbacks antiguos de los bridges y se renombró `drm_atomic_state`. Los
   demás proyectos usan esa API vieja y van a dejar de compilar.
-- **Serie de parches lista** (`scripts/make-upstream-series.sh`): 4 parches,
+- **Serie de parches lista** (`scripts/upstream/make-upstream-series.sh`): 4 parches,
   cada uno compila por separado, pasa checkpatch y lleva su carta de
   presentación.
 - **Documentación de los bugs de fondo:** el ajuste de htotal que nunca se

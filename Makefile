@@ -2,7 +2,9 @@
 # laid out exactly as it would be in the kernel tree, and follows the current
 # kernel API. For older kernels the sources are first translated with the sed
 # rules in compat/, and DRM helpers the target kernel was built without are
-# compiled into the module from compat/drm-helpers/ (see compat/README).
+# compiled into the module from compat/drm-helpers/ (see compat/README). The
+# patches in compat/patches/ are what the out-of-tree module carries on top of
+# the upstream driver, such as formats a released compositor still needs.
 
 KVER ?= $(shell uname -r)
 KSRC ?= /lib/modules/$(KVER)/build
@@ -29,8 +31,9 @@ COMPAT_HELPERS := $(strip \
 	$(call helper,drmm_connector_hdmi_cec_register,drm_hdmi_cec_helper))
 KREL := $(shell cat $(KSRC)/include/config/kernel.release 2>/dev/null || echo $(KVER))
 HELPERS := $(CURDIR)/compat/drm-helpers/$(shell echo $(KREL) | sed -nE 's/^([0-9]+\.[0-9]+).*/\1/p')
+OOT_PATCHES := $(sort $(wildcard $(CURDIR)/compat/patches/*.patch))
 
-ifeq ($(COMPAT_RULES)$(COMPAT_HELPERS),)
+ifeq ($(COMPAT_RULES)$(COMPAT_HELPERS)$(OOT_PATCHES),)
 MSRC := $(SRC)
 else
 MSRC := $(BUILD)
@@ -39,9 +42,13 @@ endif
 all: modules
 
 modules:
-ifneq ($(COMPAT_RULES)$(COMPAT_HELPERS),)
+ifneq ($(COMPAT_RULES)$(COMPAT_HELPERS)$(OOT_PATCHES),)
 	rm -rf $(BUILD) && mkdir -p $(BUILD)
 	cp $(SRC)/Kconfig $(SRC)/Makefile $(SRC)/*.[ch] $(BUILD)/
+endif
+ifneq ($(OOT_PATCHES),)
+	@echo "Out-of-tree additions: $(notdir $(OOT_PATCHES))"
+	for p in $(OOT_PATCHES); do patch -s -p1 -d $(BUILD) < $$p || exit 1; done
 endif
 ifneq ($(COMPAT_RULES),)
 	@echo "Older kernel API, applying: $(notdir $(COMPAT_RULES))"

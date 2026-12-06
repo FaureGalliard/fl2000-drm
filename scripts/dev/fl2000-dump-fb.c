@@ -5,7 +5,7 @@
  * own conversion. Tells a broken picture made by the compositor from one made
  * by the driver.
  *
- *   gcc -O2 -o /tmp/fl2000-dump-fb scripts/fl2000-dump-fb.c $(pkg-config --cflags --libs libdrm)
+ *   gcc -O2 -o /tmp/fl2000-dump-fb scripts/dev/fl2000-dump-fb.c $(pkg-config --cflags --libs libdrm)
  *   sudo /tmp/fl2000-dump-fb out.ppm
  *
  * Needs root: DRM_IOCTL_MODE_GETFB2 only returns buffer handles to

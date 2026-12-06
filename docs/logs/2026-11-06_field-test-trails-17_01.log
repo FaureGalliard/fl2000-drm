@@ -1,0 +1,58 @@
+=== Fri Nov  6 05:01:20 PM -05 2026, kernel 7.2.11-arch1-1, commit b9400af
+
+=== run 1 of 2
+GNOME starts now. Log in if it asks. As soon as the desktop is up, take the pointer to the
+monitor of the adapter and move it for 15 s: slowly, in diagonals and in small circles, over
+a light background. It closes by itself after 30 s, and here comes the question.
+Press a key to start: 
+17:01:51 GTT 64 MB
+17:01:53 GTT 88 MB
+17:01:56 GTT 40 MB
+17:01:58 GTT 40 MB
+17:02:00 GTT 44 MB
+17:02:02 GTT 44 MB
+17:02:04 GTT 40 MB
+17:02:06 GTT 40 MB
+17:02:08 GTT 40 MB
+17:02:10 GTT 40 MB
+17:02:12 GTT 40 MB
+17:02:14 GTT 40 MB
+17:02:16 GTT 40 MB
+17:02:18 GTT 40 MB
+17:02:20 GTT 40 MB
+Run 1: t = the pointer left trails, c = clean, n = could not tell: 
+answer for run 1: c
+Zero-copy messages: 2
+Stream: 60 sent/s, 92 rendered/s, 180 MB/s, 1 stalled, conv 20 us (max 54) over 1120 px
+Stream: 60 sent/s, 85 rendered/s, 180 MB/s, 0 stalled, conv 19 us (max 43) over 1184 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== run 2 of 2
+GNOME starts now. Log in if it asks. As soon as the desktop is up, take the pointer to the
+monitor of the adapter and move it for 15 s: slowly, in diagonals and in small circles, over
+a light background. It closes by itself after 30 s, and here comes the question.
+Press a key to start: 
+17:02:57 GTT 64 MB
+17:02:59 GTT 92 MB
+17:03:01 GTT 44 MB
+17:03:03 GTT 40 MB
+17:03:05 GTT 40 MB
+17:03:07 GTT 40 MB
+17:03:09 GTT 40 MB
+17:03:11 GTT 40 MB
+17:03:13 GTT 40 MB
+17:03:15 GTT 40 MB
+17:03:17 GTT 40 MB
+17:03:19 GTT 40 MB
+17:03:21 GTT 40 MB
+17:03:23 GTT 40 MB
+17:03:25 GTT 40 MB
+Run 2: t = the pointer left trails, c = clean, n = could not tell: 
+answer for run 2: c
+Zero-copy messages: 2
+Stream: 60 sent/s, 81 rendered/s, 180 MB/s, 1 stalled, conv 63 us (max 934) over 1286 px
+Stream: 60 sent/s, 77 rendered/s, 180 MB/s, 1 stalled, conv 34 us (max 691) over 1311 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== RESULT: run 1 was tip, answer 'c'; run 2 was trailfix, answer 'c' (tip is the driver as it was, trailfix reads each rectangle)
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-trails-17_01.log

@@ -81,17 +81,21 @@ basic() {
 
 	say "T03 frames reach the device, correct and word-swapped"
 	show_verify 1920 1080 1920 1080 0 0 xr24 3
-	show_verify 1366 768 1366 768 0 0 ar30 3
+	show_verify 1366 768 1366 768 0 0 xr24 3
+	show_verify 1366 768 1366 768 0 0 rg16 2
+	# The 10-bit formats are an out-of-tree addition (compat/patches/)
+	if modetest -M fl2000 -p 2>/dev/null | grep -q XR30; then
+		show_verify 1366 768 1366 768 0 0 xr30 3
+	else
+		echo "no 10-bit formats in this build"
+	fi
 	scan T03
 
 	say "T04 framebuffer larger than the mode, with a source offset"
 	show_verify 800 600 1000 700 37 21 xr24 3
-	show_verify 1024 768 1200 800 3 5 ar30 3
+	show_verify 1024 768 1200 800 3 5 rg16 2
+	$T/fl2000-t format $(card) 1024 768 100000 1 && pass "format change takes a mode set" || fail "format change"
 	scan T04
-
-	say "T05 cursor plane"
-	$T/fl2000-t cursor $(card) 3 && pass "cursor commits" || fail "cursor commits"
-	scan T05
 
 	say "T06 a huge mode with the primary plane off screen"
 	$T/fl2000-t hugemode $(card) && pass "huge mode rejected" || fail "huge mode"
@@ -114,6 +118,11 @@ basic() {
 		python3 -I $T/verify_frame.py /run/frame.bin 800 600 37 21 3 $1 $2 $3 $4 && pass "damage clip $r" || fail "damage clip $r"
 		wait $S
 	done
+	$T/fl2000-t stale $(card) 800 600 101 80 140 110 603 401 650 430 4 & S=$!
+	sleep 3
+	ctl dump /run/frame.bin; sleep 0.5
+	python3 -I $T/verify_frame.py /run/frame.bin 800 600 0 0 3 101 80 140 110 603 401 650 430 && pass "two damage clips on a stale framebuffer" || fail "two damage clips on a stale framebuffer"
+	wait $S
 	scan T09
 
 	say "T07 I2C adapter validation through i2c-dev"
@@ -221,22 +230,19 @@ lifetime() {
 	sleep 1
 	scan T26
 
-	say "T27 USB reset while streaming: same device, no unbind, frames go on"
+	say "T27 USB reset while streaming: unbound and bound again, like an unplug and a replug"
 	C=$(card)
 	$T/fl2000-t show $C 1024 768 1024 768 0 0 20 xr24 & S=$!
 	sleep 3
-	f0=$(frames)
 	B=$(cat /sys/bus/usb/devices/${U%:*}/busnum); D=$(cat /sys/bus/usb/devices/${U%:*}/devnum)
 	$T/fl2000-t reset $B $D && pass "USBDEVFS_RESET" || fail "USBDEVFS_RESET"
 	sleep 5
-	[ "$(card)" = "$C" ] && pass "same DRM device after the reset" || fail "device changed: $C -> $(card)"
-	f1=$(frames)
-	[ "${f1:-0}" -gt "${f0:-0}" ] && pass "frames go on after the reset ($f0 -> $f1)" || fail "no frames after the reset ($f0 -> $f1)"
-	stats
-	ctl dump /run/frame.bin; sleep 0.5
-	python3 -I $T/verify_frame.py /run/frame.bin 1024 768 0 0 3 && pass "frame content after the reset" || fail "frame content after the reset"
+	[ -n "$(card)" ] && pass "a DRM device again after the reset ($C -> $(card))" || fail "no DRM device after the reset"
+	ls /sys/bus/usb/drivers/fl2000/ | grep -c ':1\.' | grep -q 3 && pass "three interfaces bound again" || fail "interfaces: $(ls /sys/bus/usb/drivers/fl2000/)"
+	# The client of the device that went away holds a file of it until it ends
 	kill $S 2>/dev/null; wait $S 2>/dev/null
 	sleep 1
+	HOLD=4 show_verify 1024 768 1024 768 0 0 xr24 3
 	scan T27
 }
 
@@ -282,8 +288,8 @@ variants() {
 	say "T42 high speed: RGB565 at 640x480"
 	emu_start --high-speed
 	wait_card && pass "binds on high speed" || fail "no device on high speed"
-	show_verify 640 480 640 480 0 0 xr24 2
-	$T/fl2000-t cursor $(card) 2 640 480 25000 && pass "cursor at RGB565" || fail "cursor at RGB565"
+	show_verify 640 480 640 480 0 0 rg16 2
+	$T/fl2000-t format $(card) 640 480 25000 0 && pass "the plane rejects what the link cannot carry" || fail "format past the link"
 	scan T42
 	emu_stop; wait_nocard; sleep 0.5
 }
@@ -434,28 +440,6 @@ two() {
 	scan T72
 }
 
-suspfail() {
-	say "T67 saving the display state fails (patched module): the reset still works and nothing is left running"
-	load
-	emu_start; wait_card || fail "no device"
-	U=$(ls /sys/bus/usb/drivers/fl2000 | grep ':1\.0$')
-	$T/fl2000-t show $(card) 1024 768 1024 768 0 0 8 xr24 & S=$!
-	sleep 3
-	B=$(cat /sys/bus/usb/devices/${U%:*}/busnum); D=$(cat /sys/bus/usb/devices/${U%:*}/devnum)
-	C=$(card)
-	$T/fl2000-t reset $B $D && pass "USBDEVFS_RESET" || fail "USBDEVFS_RESET"
-	sleep 1
-	dmesg | grep -E 'Cannot save the display|resume error|Cannot restore' | head -3
-	[ "$(card)" = "$C" ] && pass "same device" || fail "device changed"
-	f0=$(frames); sleep 1; f1=$(frames)
-	echo "frames after the failed reset: $f0 -> $f1 (the stream stays stopped until the next mode set)"
-	wait $S
-	HOLD=4 show_verify 1024 768 1024 768 0 0 xr24 3
-	scan T67
-	emu_stop; wait_nocard
-	scan T67-unplug
-}
-
 leaks() {
 	say "T50 leaks"
 	emu_stop; sleep 1
@@ -466,6 +450,19 @@ leaks() {
 	cat /sys/kernel/debug/kmemleak | head -60
 }
 
+stale() {
+	load
+	emu_start
+	wait_card || fail "no device"
+	sleep 2
+	$T/fl2000-t stale $(card) 800 600 101 80 140 110 603 401 650 430 4 & S=$!
+	sleep 3
+	ctl dump /run/frame.bin; sleep 0.5
+	python3 -I $T/verify_frame.py /run/frame.bin 800 600 0 0 3 101 80 140 110 603 401 650 430 && pass "two damage clips on a stale framebuffer" || fail "two damage clips on a stale framebuffer"
+	wait $S
+	scan stale
+}
+
 case $SUITE in
 all)	basic; hotplug; lifetime; faults; variants; stress; leaks;;
 archall) basic; hotplug; lifetime; variants; stress;;
@@ -473,7 +470,6 @@ extra)	load; stress; emu_stop; load; emu_start; wait_card; faults; leaks;;
 huge)	load; emu_start; sleep 6; ls /dev/dri; $T/fl2000-t hugemode /dev/dri/card0; echo "hugemode exit $?"; sleep 2; dmesg | grep -E 'KASAN|BUG:|Oops|general protection' | head -8; emu_stop;;
 i2c0)	load; emu_start; wait_card; I=$(grep -l 'FL2000 bridge' /sys/bus/i2c/devices/i2c-*/name | head -1 | xargs dirname | xargs basename); $T/fl2000-t i2c0 /dev/$I; echo "i2c0 exit $?"; dmesg | grep -E 'KASAN|BUG:|Oops|general protection' | head -8;;
 oldrmmod) load; emu_start; wait_card; rmmod fl2000; echo "rmmod exit $?"; sleep 1; emu_stop; sleep 2; dmesg | grep -E 'KASAN|BUG:|Oops|general protection|Unable to handle|unable to handle' | head -8;;
-suspfail) suspfail;;
 race) race;;
 two) two;;
 fbcon) fbcon;;

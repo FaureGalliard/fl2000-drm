@@ -5,6 +5,28 @@ History of the changes made to the driver since it was forked from
 behind each fix (symptoms, root causes, rejected theories) see
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+## Review rounds v2 and v3 (November–December 2026)
+
+`main` now builds the driver of v3 as sent to dri-devel, plus the out-of-tree
+patch in `compat/patches/` that keeps the 10-bit formats for Mutter 51.1.
+
+- Everything from Thomas Zimmermann's review of v1: no cursor plane, no vblank
+  timer, no EDID cache (it is read on every probe), formats XRGB8888 and
+  RGB565 only (the 10-bit ones come back through `compat/patches/`),
+  mode_fixup, and the interrupt endpoint polled only once the device is
+  registered.
+- Each damage rectangle is converted on its own, instead of their bounding
+  box: pointer trails behind a compositor that rotates its buffers.
+- A USB reset unbinds and binds the driver again, as for the other USB display
+  drivers: the suspend helpers used before raced a running compositor.
+- Register errors are reported and checked in probe, chip setup and resume;
+  whole frames are sent after a mode set that changes the geometry; monitor
+  events taken by a status read during detection are no longer lost.
+- Builds on kernel 7.3 (`compat/drm-helpers/7.3/`); verified on the adapter on
+  7.3.5: VGA, HDMI, suspend and USB reset.
+- Repository layout: field test logs in `docs/logs/`, scripts split into
+  `scripts/hw-test/`, `dev/`, `upstream/` and `vm-test/`.
+
 ## Upstream preparation, VGA and review fixes (October–November 2026)
 
 The driver was reworked to be submitted to the mainline kernel (RFC v1 on
@@ -27,8 +49,7 @@ dri-devel, 6 November 2026), and fixed on real hardware along the way.
 - The 10-bit scanout formats Mutter 51 renders in are accepted, so GNOME keeps
   scanning out its own buffers instead of falling back to a copy path that
   leaked GPU memory.
-- System sleep and resume, also when the adapter loses power; USB resets no
-  longer unbind the driver, so the compositor does not see an unplug.
+- System sleep and resume, also when the adapter loses power.
 - fbdev emulation, regular atomic plane/CRTC/encoder objects instead of the
   simple display pipe, and a vblank timer.
 - The HDMI connector comes from `drm_bridge_connector`; the IT66121 is

@@ -1,0 +1,10 @@
+=== Fri Nov  6 01:36:46 PM -05 2026, kernel 7.2.11-arch1-1, commit ec72dad
+srcversion E06EEC7AE6685C727C00BE5
+  formats: XR24 RG16
+39	38	connected	HDMI-A-2       	480x270		13	38
+  #0 1920x1080 59.94 1920 2008 2052 2200 1080 1084 1089 1125 148352 flags: phsync, pvsync; type: driver
+
+=== XR24: wait, the question comes in a few seconds
+PXCLK 0x0010039c, VGA565_MODE bit: 0, STATUS 0x380a66c1
+XR24: what is on the external monitor?
+  c = colour bars, b = black, g = garbled or wrong colours, n = no signal: 

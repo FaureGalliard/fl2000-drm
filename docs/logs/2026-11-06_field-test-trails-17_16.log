@@ -1,0 +1,59 @@
+=== Fri Nov  6 05:16:57 PM -05 2026, kernel 7.2.11-arch1-1, commit 2c1b79b
+The monitor of the adapter must be at 1280x720, 1024x768 or 1920x1080 (not 1366x768).
+
+=== run 1 of 2
+GNOME starts now. Log in if it asks, and take the pointer to the monitor of the adapter AT ONCE,
+and keep it there: a terminal with the time running opens by itself where the pointer is. Move
+the pointer around that window, over the background, slowly and in diagonals. Look for pointers
+left behind or blinking away from the real one. It closes by itself, and here comes the question.
+Press a key to start: 
+17:17:27 GTT 70 MB
+17:17:29 GTT 92 MB
+17:17:31 GTT 50 MB
+17:17:33 GTT 78 MB
+17:17:35 GTT 326 MB
+17:17:37 GTT 923 MB
+17:17:39 GTT 1318 MB
+17:17:41 GTT 2521 MB
+17:17:43 GTT 3565 MB
+17:17:45 GTT 4614 MB
+17:17:47 GTT 5466 MB
+stopping early, the GTT is filling up
+Run 1: t = trails or stray pointers, c = clean, n = could not tell: 
+answer for run 1: c
+Zero-copy messages: 2
+GTT peak 5466 MB: the leak shows that Mutter used the GPU copy with the stale buffers, so this run counts.
+Stream: 60 sent/s, 103 rendered/s, 158 MB/s, 24 stalled, conv 816 us (max 12644) over 153248 px
+Stream: 60 sent/s, 88 rendered/s, 158 MB/s, 22 stalled, conv 751 us (max 4160) over 142400 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== run 2 of 2
+GNOME starts now. Log in if it asks, and take the pointer to the monitor of the adapter AT ONCE,
+and keep it there: a terminal with the time running opens by itself where the pointer is. Move
+the pointer around that window, over the background, slowly and in diagonals. Look for pointers
+left behind or blinking away from the real one. It closes by itself, and here comes the question.
+Press a key to start: 
+17:18:16 GTT 56 MB
+17:18:18 GTT 104 MB
+17:18:20 GTT 48 MB
+17:18:22 GTT 84 MB
+17:18:24 GTT 84 MB
+17:18:26 GTT 82 MB
+17:18:28 GTT 80 MB
+17:18:30 GTT 195 MB
+17:18:32 GTT 1200 MB
+17:18:34 GTT 2270 MB
+17:18:36 GTT 3395 MB
+17:18:38 GTT 4319 MB
+17:18:40 GTT 5144 MB
+stopping early, the GTT is filling up
+Run 2: t = trails or stray pointers, c = clean, n = could not tell: 
+answer for run 2: c
+Zero-copy messages: 2
+GTT peak 5144 MB: the leak shows that Mutter used the GPU copy with the stale buffers, so this run counts.
+Stream: 60 sent/s, 99 rendered/s, 158 MB/s, 27 stalled, conv 836 us (max 9388) over 170889 px
+Stream: 60 sent/s, 106 rendered/s, 158 MB/s, 23 stalled, conv 619 us (max 3081) over 128580 px
+Stream: 60 sent/s, 0 rendered/s, 135 MB/s, 0 stalled, conv 0 us (max 0) over 0 px
+
+=== RESULT: run 1 was tip, answer 'c'; run 2 was trailfix, answer 'c' (tip is the driver as it was, trailfix reads each rectangle)
+installed module and gdm are back; log in /home/gabriel/Projects/fl2000_drm_kernel7.1/docs/field-test-trails-17_16.log

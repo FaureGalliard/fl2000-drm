@@ -35,8 +35,8 @@ struct fl2000_devs {
 	struct regmap *regmap;
 	struct i2c_adapter *adapter;
 	struct drm_bridge *bridge;
-	struct fl2000_drm_if *drm_if;
-	/* The display was stopped for system sleep or a reset and has not been restarted yet */
+	struct fl2000_device *fdev;
+	/* The display was stopped for system sleep and has not been restarted yet */
 	bool suspended;
 };
 
@@ -84,7 +84,7 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 		return -ENODEV;
 	}
 
-	/* Frames go to the bulk endpoint of altsetting 1, and the chip has always been used in it */
+	/* Frames go to the bulk endpoint of altsetting 1, and the chip has always been used so */
 	ret = usb_set_interface(usb_dev, FL2000_USBIF_AVCONTROL, 1);
 	if (ret) {
 		dev_err(&interface->dev, "Cannot set streaming interface for bulk transfers\n");
@@ -108,8 +108,13 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 	}
 
 	/* The IT66121 is looked for with the I2C engine, ready as for reading the EDID */
-	fl2000_reset(devs->regmap);
-	fl2000_usb_magic(devs->regmap);
+	ret = fl2000_reset(devs->regmap);
+	if (!ret)
+		ret = fl2000_usb_magic(devs->regmap);
+	if (ret) {
+		dev_err(&interface->dev, "Cannot set the FL2000 up (%d)\n", ret);
+		return ret;
+	}
 
 	devs->bridge = it66121_create(devs->adapter);
 	if (IS_ERR(devs->bridge))
@@ -119,9 +124,9 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 	if (ret)
 		goto err_destroy_bridge;
 
-	devs->drm_if = fl2000_drm_create(interface, devs->regmap, devs->adapter, devs->bridge);
-	if (IS_ERR(devs->drm_if)) {
-		ret = PTR_ERR(devs->drm_if);
+	devs->fdev = fl2000_drm_create(interface, devs->regmap, devs->adapter, devs->bridge);
+	if (IS_ERR(devs->fdev)) {
+		ret = PTR_ERR(devs->fdev);
 		goto err_release_interfaces;
 	}
 
@@ -151,7 +156,7 @@ static void fl2000_disconnect(struct usb_interface *interface)
 	for (int i = 0; i < FL2000_USBIF_NUM; i++)
 		usb_set_intfdata(usb_ifnum_to_if(usb_dev, i), NULL);
 
-	fl2000_drm_destroy(devs->drm_if);
+	fl2000_drm_destroy(devs->fdev);
 	it66121_destroy(devs->bridge);
 
 	/* Last, as devs goes with interface 0, which may be one of these */
@@ -162,8 +167,11 @@ static void fl2000_disconnect(struct usb_interface *interface)
  * System sleep. The USB core suspends the interfaces one by one, the last first, and resumes them
  * in order once the device is awake. The display is one thing for all three: stop it at the first
  * suspend, before any interface sleeps, and start it again at the first resume. The same callback
- * serves a reset-resume, after which the chips are set up from scratch: without one the USB core
- * would unbind and bind the driver again, which a running compositor sees as an unplug.
+ * serves a reset-resume, after which the chips are set up from scratch.
+ *
+ * There are no .pre_reset and .post_reset: the suspend and resume helpers of DRM expect userspace
+ * to be frozen, which it is not around a USB reset. Without them the USB core unbinds the driver
+ * and binds it again, as for the other USB display drivers.
  */
 static int fl2000_suspend(struct usb_interface *interface, pm_message_t message)
 {
@@ -175,7 +183,7 @@ static int fl2000_suspend(struct usb_interface *interface, pm_message_t message)
 	/* Even if this fails: the USB core ignores the error during system sleep and goes on */
 	devs->suspended = true;
 
-	return fl2000_drm_suspend(devs->drm_if);
+	return fl2000_drm_suspend(devs->fdev);
 }
 
 static int fl2000_resume(struct usb_interface *interface)
@@ -187,18 +195,7 @@ static int fl2000_resume(struct usb_interface *interface)
 
 	devs->suspended = false;
 
-	return fl2000_drm_resume(devs->drm_if);
-}
-
-/*
- * A reset of the USB device (the storage function of the adapter asks for one when it times out)
- * is the same as far as the display goes. Nonzero would make the USB core unbind the driver.
- */
-static int fl2000_pre_reset(struct usb_interface *interface)
-{
-	fl2000_suspend(interface, PMSG_SUSPEND);
-
-	return 0;
+	return fl2000_drm_resume(devs->fdev);
 }
 
 static struct usb_driver fl2000_driver = {
@@ -208,8 +205,6 @@ static struct usb_driver fl2000_driver = {
 	.suspend = fl2000_suspend,
 	.resume = fl2000_resume,
 	.reset_resume = fl2000_resume,
-	.pre_reset = fl2000_pre_reset,
-	.post_reset = fl2000_resume,
 	.id_table = fl2000_id_table,
 	.supports_autosuspend = false,
 	.disable_hub_initiated_lpm = true,

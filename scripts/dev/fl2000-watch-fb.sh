@@ -4,7 +4,7 @@
 # imported as is (zero-copy) or a dumb buffer of ours that the compositor
 # filled with a CPU copy. Needs root for debugfs.
 #
-#   sudo bash scripts/fl2000-watch-fb.sh      (Ctrl+C to stop)
+#   sudo bash scripts/dev/fl2000-watch-fb.sh      (Ctrl+C to stop)
 
 set -u
 

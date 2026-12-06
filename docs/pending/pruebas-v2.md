@@ -1,6 +1,38 @@
 # Pruebas en el adaptador de los arreglos para la v2
 
-Rama `fix/sashiko-v1`. En la VM todo pasa (`docs/vm-test-v2.log`), pero la VM no
+## Primero: lo que cambió por la revisión de Thomas Zimmermann
+
+Rama `fix/zimmermann-v1`. Instalar como abajo, guardando antes el módulo que funcionaba
+(`sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko modules/$(uname -r)/fl2000-sashiko.ko`). Por orden de
+riesgo:
+
+1. **Fuga de memoria en GNOME (lo más importante).** Esto ya pasó: sin los formatos de
+   10 bits, Mutter rechaza el zero-copy (`Zero-copy disabled ... format=AR30`) y usa una
+   ruta de copia que pierde un dma-buf por frame (Mutter issue #5101), hasta congelar el
+   escritorio a los ~30 min con `amdgpu_dm_plane_helper_prepare_fb ... bind failed`.
+   Es probable que vuelva. Con GNOME abierto, dejándolo al menos 40 minutos:
+   `watch -n5 'cat /sys/class/drm/card*/device/mem_info_gtt_used'`. Debe quedarse
+   plano (~90 MB). Si sube sin parar, anotar cuánto por minuto y cerrar sesión antes de
+   que se congele. **Thomas tiene que saberlo antes de la v2:** el fallo es de Mutter,
+   pero sería una regresión visible con GNOME.
+2. **Imagen con HDMI.** Forzar el monitor ahora va en el encoder, después de arrancar el
+   stream y sin estar activo durante el reset del chip (commit `bb45d3d`). Si HDMI
+   queda negro y VGA funciona, es esto: apuntarlo.
+3. **El puntero en GNOME.** Sin plano de cursor puede que no aparezca en esta salida.
+   Thomas ya lo sabe y dice que se arregla en el compositor; solo hay que anotar qué
+   pasa.
+4. **Consumo sin vblank.** En la VM, sin nada que frene, los flips ya no van al ritmo
+   del modo: 356 Hz en un modo de 79 Hz (antes 79.3), y `modetest -v` 146 Hz (antes
+   59.94). `top` con el escritorio quieto y arrastrando una ventana: comparar con antes,
+   y en el log mirar si `rendered/s` se dispara.
+5. **Tirón al conectar.** El EDID se lee en cada sondeo: puede volver el pequeño parón
+   del escritorio al conectar un monitor.
+
+Luego repetir lo de abajo.
+
+## Lo demás
+
+Rama `fix/sashiko-v1`. En la VM todo pasa (`docs/logs/vm-test-v2.log`), pero la VM no
 sabe nada del chip real. Esto es lo que solo se ve con el adaptador. Cada punto dice
 qué cambió, qué debería verse y qué mirar si no.
 
@@ -10,17 +42,17 @@ qué cambió, qué debería verse y qué mirar si no.
 cd ~/Projects/fl2000_drm_kernel7.1
 git checkout fix/sashiko-v1
 make clean && make
-sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko ~/fl2000-integration.ko   # para volver atrás
+sudo cp /lib/modules/$(uname -r)/extra/fl2000.ko modules/$(uname -r)/fl2000-integration.ko   # para volver atrás
 sudo install -D -m 644 fl2000.ko /lib/modules/$(uname -r)/extra/fl2000.ko && sudo depmod -a
 ```
 
 Reiniciar con el adaptador conectado. Para volver atrás: copiar
-`~/fl2000-integration.ko` al mismo sitio, `sudo depmod -a` y reiniciar.
+`modules/$(uname -r)/fl2000-integration.ko` al mismo sitio, `sudo depmod -a` y reiniciar.
 
 ## 1. Arranca (lo primero y lo más arriesgado)
 
 ```bash
-scripts/post-boot-check.sh
+scripts/hw-test/post-boot-check.sh
 journalctl -k -b | grep -E 'IT66121|fl2000|EDID' | head -30
 ```
 
@@ -37,9 +69,6 @@ journalctl -k -b | grep -E 'IT66121|fl2000|EDID' | head -30
 - GNOME en el monitor externo a 1920x1080, como siempre. **Si solo ofrece 1024x768 y
   sale `EDID read failed`:** falla la lectura directa sin el intento previo por FIFO
   (commit `6477ff2`).
-- El cursor, sobre todo en sus bordes sobre fondo claro: antes salían algo oscuros,
-  ahora deberían verse bien. Si se ven demasiado claros, Mutter no los manda
-  premultiplicados, lo contrario de lo que asumimos (commit `37d6e6d`).
 - Arrastrar una ventana: `Stream:` en el log a 59 sent/s, sin `fence fallback`.
 
 ## 3. Conectar y desconectar el monitor (el cambio de comportamiento)
@@ -106,4 +135,4 @@ sudo systemctl start gdm
 
 ## Para terminar
 
-`sudo bash scripts/fl2000-field-test.sh` desde una TTY y añadir el log a `docs/`.
+`sudo bash scripts/hw-test/fl2000-field-test.sh` desde una TTY y añadir el log a `docs/`.

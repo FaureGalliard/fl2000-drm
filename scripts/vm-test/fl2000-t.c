@@ -5,7 +5,6 @@
  *   fl2000-t hugemode <card>            a huge mode with an off-screen primary plane: must be rejected
  *   fl2000-t show <card> <w> <h> <fbw> <fbh> <sx> <sy> <secs> <fmt>   atomic commit with a pattern
  *   fl2000-t failnth <card> <max>       mode sets with allocation failures injected
- *   fl2000-t cursor <card> <secs>       set and move a cursor while streaming
  *   fl2000-t reset <busnum> <devnum>    USBDEVFS_RESET
  *   fl2000-t i2c0 <dev>                 zero-length and write-write I2C_RDWR
  *   fl2000-t hold <card> <secs>         hold the card open
@@ -31,7 +30,7 @@
 #include <drm_fourcc.h>
 
 static int fd;
-static uint32_t conn_id, crtc_id, plane_id, cursor_id;
+static uint32_t conn_id, crtc_id, plane_id;
 
 static uint32_t prop(uint32_t obj, uint32_t type, const char *name)
 {
@@ -89,8 +88,6 @@ static int open_card(const char *path)
 			if (r && !strcmp(r->name, "type")) {
 				if (p->prop_values[j] == DRM_PLANE_TYPE_PRIMARY)
 					plane_id = pl->planes[i];
-				else if (p->prop_values[j] == DRM_PLANE_TYPE_CURSOR)
-					cursor_id = pl->planes[i];
 			}
 			drmModeFreeProperty(r);
 		}
@@ -212,25 +209,7 @@ static int cmd_hugemode(void)
 	ret = commit(&m, &f, 0, 0, 64, 64, 60000, DRM_MODE_ATOMIC_ALLOW_MODESET);
 	printf("huge mode with off-screen primary: %s\n", ret ? strerror(-ret) : "ACCEPTED");
 	if (!ret) {
-		/* Make the stream use it: a cursor far down in the frame writes far past the buffers */
-		struct fbuf c;
-		drmModeAtomicReq *req = drmModeAtomicAlloc();
-
-		if (make_fb(&c, 64, 64, DRM_FORMAT_ARGB8888))
-			return 2;
-		memset(c.map, 0xff, c.size);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "FB_ID"), c.id);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_ID"), crtc_id);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_X"), 100);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_Y"), 30000);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_W"), 64);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_H"), 64);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "SRC_W"), 64 << 16);
-		drmModeAtomicAddProperty(req, cursor_id, prop(cursor_id, DRM_MODE_OBJECT_PLANE, "SRC_H"), 64 << 16);
-		ret = drmModeAtomicCommit(fd, req, 0, NULL);
-		printf("cursor far down in the frame: %s\n", ret ? strerror(errno) : "accepted");
 		fflush(stdout);
-		drmModeAtomicFree(req);
 		sleep(3);
 		disable_all();
 		return 1;
@@ -251,11 +230,15 @@ static uint32_t pattern(uint32_t x, uint32_t y)
 	return ((x * 7 + y * 13) & 0xff) | (((x >> 3) & 0xff) << 8) | ((y & 0xff) << 16);
 }
 
+/* An 8-bit channel widened to 10 bits */
+#define TEN(c) ((((c) & 0xFFu) << 2) | (((c) & 0xFFu) >> 6))
+
 static int cmd_show(char **a)
 {
 	int w = atoi(a[0]), h = atoi(a[1]), fw = atoi(a[2]), fh = atoi(a[3]);
 	int sx = atoi(a[4]), sy = atoi(a[5]), secs = atoi(a[6]);
-	uint32_t fourcc = !strcmp(a[7], "ar30") ? DRM_FORMAT_ARGB2101010 : DRM_FORMAT_XRGB8888;
+	uint32_t fourcc = !strcmp(a[7], "rg16") ? DRM_FORMAT_RGB565 :
+			  !strcmp(a[7], "xr30") ? DRM_FORMAT_XRGB2101010 : DRM_FORMAT_XRGB8888;
 	struct fbuf f;
 	drmModeModeInfo m;
 	int ret;
@@ -267,9 +250,14 @@ static int cmd_show(char **a)
 		for (int x = 0; x < fw; x++) {
 			uint32_t p = pattern(x, y);
 
-			if (fourcc == DRM_FORMAT_ARGB2101010)
-				p = 0xc0000000 | ((p >> 16 & 0xff) << 22) | ((p >> 8 & 0xff) << 12) | ((p & 0xff) << 2);
-			f.map[(size_t)y * (f.pitch / 4) + x] = p;
+			if (fourcc == DRM_FORMAT_RGB565)
+				((uint16_t *)f.map)[(size_t)y * (f.pitch / 2) + x] =
+					((p & 0xF80000) >> 8) | ((p & 0xFC00) >> 5) | ((p & 0xF8) >> 3);
+			else if (fourcc == DRM_FORMAT_XRGB2101010)
+				f.map[(size_t)y * (f.pitch / 4) + x] = TEN(p >> 16) << 20 |
+								       TEN(p >> 8) << 10 | TEN(p);
+			else
+				f.map[(size_t)y * (f.pitch / 4) + x] = p;
 		}
 	/* A clock the PLL makes exactly (10 MHz * 5 / 2 or * 40 / 4), for the 500 ppm of HDMI */
 	make_mode(&m, w, h, w * h <= 640 * 480 ? 25000 : 100000);
@@ -280,6 +268,48 @@ static int cmd_show(char **a)
 	fflush(stdout);
 	sleep(secs);
 	return 0;
+}
+
+/*
+ * Change what the device is sent while streaming: that takes a mode set, without permission for
+ * one the commit must fail, and a format the USB link cannot carry must fail too.
+ */
+static int cmd_format(int w, int h, int clock, int xrgb_fits)
+{
+	struct fbuf x, r;
+	drmModeModeInfo m;
+	int ret;
+
+	if (make_fb(&x, w, h, DRM_FORMAT_XRGB8888) || make_fb(&r, w, h, DRM_FORMAT_RGB565))
+		return 2;
+	make_mode(&m, w, h, clock);
+	ret = commit(&m, &x, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+	if (!xrgb_fits) {
+		if (ret != -EINVAL)
+			return fprintf(stderr, "XRGB8888 past the link: %s\n", strerror(-ret)), 1;
+		printf("XRGB8888 past the link is rejected\n");
+		ret = commit(&m, &r, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+		if (ret)
+			return fprintf(stderr, "RGB565: %s\n", strerror(-ret)), 1;
+		printf("RGB565 is accepted\n");
+		return disable_all() ? 1 : 0;
+	}
+	if (ret)
+		return fprintf(stderr, "XRGB8888: %s\n", strerror(-ret)), 1;
+	ret = commit(NULL, &r, 0, 0, w, h, 0, 0);
+	if (ret != -EINVAL)
+		return fprintf(stderr, "switch without a mode set: %s\n", strerror(-ret)), 1;
+	printf("a switch without a mode set is rejected\n");
+	ret = commit(NULL, &r, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+	if (ret)
+		return fprintf(stderr, "RGB565: %s\n", strerror(-ret)), 1;
+	sleep(1);
+	ret = commit(NULL, &x, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+	if (ret)
+		return fprintf(stderr, "back to XRGB8888: %s\n", strerror(-ret)), 1;
+	sleep(1);
+	printf("switched with mode sets\n");
+	return disable_all() ? 1 : 0;
 }
 
 static int cmd_failnth(int start, int max)
@@ -424,6 +454,54 @@ static int cmd_damage(char **a)
 	return 0;
 }
 
+/*
+ * Damage in two places of a framebuffer that is only current there, as a compositor does that
+ * rotates through buffers and copies the newest damage: all the rest of it is stale, and white.
+ */
+static int cmd_stale(char **a)
+{
+	int w = atoi(a[0]), h = atoi(a[1]);
+	struct drm_mode_rect clips[2] = {
+		{ atoi(a[2]), atoi(a[3]), atoi(a[4]), atoi(a[5]) },
+		{ atoi(a[6]), atoi(a[7]), atoi(a[8]), atoi(a[9]) },
+	};
+	drmModeAtomicReq *req;
+	struct fbuf f, g;
+	drmModeModeInfo m;
+	uint32_t blob;
+	int ret;
+
+	if (make_fb(&f, w, h, DRM_FORMAT_XRGB8888) || make_fb(&g, w, h, DRM_FORMAT_XRGB8888))
+		return fprintf(stderr, "fb: %s\n", strerror(errno)), 2;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			f.map[(size_t)y * (f.pitch / 4) + x] = pattern(x, y);
+			g.map[(size_t)y * (g.pitch / 4) + x] = 0x00ffffff;
+		}
+	for (int i = 0; i < 2; i++)
+		for (int y = clips[i].y1; y < clips[i].y2; y++)
+			for (int x = clips[i].x1; x < clips[i].x2; x++)
+				g.map[(size_t)y * (g.pitch / 4) + x] = pattern(x + 1000, y + 1000);
+	make_mode(&m, w, h, 100000);
+	ret = commit(&m, &f, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
+	if (ret)
+		return fprintf(stderr, "commit: %s\n", strerror(-ret)), 1;
+	sleep(1);
+	if (drmModeCreatePropertyBlob(fd, clips, sizeof(clips), &blob))
+		return fprintf(stderr, "blob: %s\n", strerror(errno)), 1;
+	req = drmModeAtomicAlloc();
+	drmModeAtomicAddProperty(req, plane_id, prop(plane_id, DRM_MODE_OBJECT_PLANE, "FB_ID"), g.id);
+	drmModeAtomicAddProperty(req, plane_id, prop(plane_id, DRM_MODE_OBJECT_PLANE, "FB_DAMAGE_CLIPS"), blob);
+	ret = drmModeAtomicCommit(fd, req, 0, NULL);
+	drmModeAtomicFree(req);
+	if (ret)
+		return fprintf(stderr, "flip: %s\n", strerror(errno)), 1;
+	printf("flipped to a stale framebuffer with two damage clips\n");
+	fflush(stdout);
+	sleep(atoi(a[10]));
+	return 0;
+}
+
 /* Commits as fast as they go, until the device goes away */
 static int cmd_storm(int secs)
 {
@@ -445,50 +523,6 @@ static int cmd_storm(int secs)
 		}
 	}
 	printf("storm: %d commits, %d errors\n", n, errs);
-	return 0;
-}
-
-static int cmd_cursor(int secs, int w, int h, int clock)
-{
-	struct fbuf f, c;
-	drmModeModeInfo m;
-	drmModeAtomicReq *req;
-	int ret;
-	uint32_t p_fb, p_crtc, p_cx, p_cy, p_cw, p_ch, p_sw, p_sh;
-
-	if (!cursor_id)
-		return fprintf(stderr, "no cursor plane\n"), 2;
-	if (make_fb(&f, w, h, DRM_FORMAT_XRGB8888) || make_fb(&c, 64, 64, DRM_FORMAT_ARGB8888))
-		return 2;
-	memset(c.map, 0x80, c.size);
-	make_mode(&m, w, h, clock);
-	ret = commit(&m, &f, 0, 0, w, h, 0, DRM_MODE_ATOMIC_ALLOW_MODESET);
-	if (ret)
-		return fprintf(stderr, "commit: %s\n", strerror(-ret)), 1;
-	p_fb = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "FB_ID");
-	p_crtc = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_ID");
-	p_cx = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_X");
-	p_cy = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_Y");
-	p_cw = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_W");
-	p_ch = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "CRTC_H");
-	p_sw = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "SRC_W");
-	p_sh = prop(cursor_id, DRM_MODE_OBJECT_PLANE, "SRC_H");
-	for (int i = 0; i < secs * 20; i++) {
-		req = drmModeAtomicAlloc();
-		drmModeAtomicAddProperty(req, cursor_id, p_fb, c.id);
-		drmModeAtomicAddProperty(req, cursor_id, p_crtc, crtc_id);
-		drmModeAtomicAddProperty(req, cursor_id, p_cx, (i * 7) % 1100 - 30);
-		drmModeAtomicAddProperty(req, cursor_id, p_cy, (i * 5) % 800 - 30);
-		drmModeAtomicAddProperty(req, cursor_id, p_cw, 64);
-		drmModeAtomicAddProperty(req, cursor_id, p_ch, 64);
-		drmModeAtomicAddProperty(req, cursor_id, p_sw, 64 << 16);
-		drmModeAtomicAddProperty(req, cursor_id, p_sh, 64 << 16);
-		ret = drmModeAtomicCommit(fd, req, 0, NULL);
-		drmModeAtomicFree(req);
-		if (ret)
-			return fprintf(stderr, "cursor commit: %s\n", strerror(errno)), 1;
-		usleep(50000);
-	}
 	return 0;
 }
 
@@ -588,13 +622,14 @@ int main(int argc, char **argv)
 		return cmd_show(argv + 3);
 	if (!strcmp(argv[1], "failnth"))
 		return cmd_failnth(atoi(argv[3]), atoi(argv[4]));
-	if (!strcmp(argv[1], "cursor"))
-		return cmd_cursor(atoi(argv[3]), argc > 4 ? atoi(argv[4]) : 1024, argc > 5 ? atoi(argv[5]) : 768,
-				  argc > 6 ? atoi(argv[6]) : 65000);
+	if (!strcmp(argv[1], "format"))
+		return cmd_format(atoi(argv[3]), atoi(argv[4]), atoi(argv[5]), atoi(argv[6]));
 	if (!strcmp(argv[1], "flips"))
 		return cmd_flips(atoi(argv[3]));
 	if (!strcmp(argv[1], "damage"))
 		return cmd_damage(argv + 3);
+	if (!strcmp(argv[1], "stale"))
+		return cmd_stale(argv + 3);
 	if (!strcmp(argv[1], "storm"))
 		return cmd_storm(atoi(argv[3]));
 	return 2;

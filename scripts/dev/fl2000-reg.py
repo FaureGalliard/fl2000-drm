@@ -7,17 +7,17 @@
 # the register, 32-bit little endian data) through the usbfs ioctl, so it needs
 # root and no extra packages.
 #
-#   sudo python3 scripts/fl2000-reg.py status          decoded key registers
-#   sudo python3 scripts/fl2000-reg.py watch           print status changes
-#   sudo python3 scripts/fl2000-reg.py edid [file]     read the monitor EDID at 0x50
-#   sudo python3 scripts/fl2000-reg.py edid-wait [file]  retry for 60 s while you replug the cable
-#   sudo python3 scripts/fl2000-reg.py edid-quiet [file] edid with the chip's own EDID/monitor detection off
-#   sudo python3 scripts/fl2000-reg.py diag            programmed timings and PLL, and the frame rate the chip really runs at
-#   sudo python3 scripts/fl2000-reg.py sweep           with a mode that shows nothing active: try other pixel clocks and sync polarities
-#   sudo python3 scripts/fl2000-reg.py read 0x803c
-#   sudo python3 scripts/fl2000-reg.py write 0x803c 0x0
-#   sudo python3 scripts/fl2000-reg.py set 0x802c 26   set bit 26
-#   sudo python3 scripts/fl2000-reg.py clear 0x802c 26
+#   sudo python3 scripts/dev/fl2000-reg.py status          decoded key registers
+#   sudo python3 scripts/dev/fl2000-reg.py watch           print status changes
+#   sudo python3 scripts/dev/fl2000-reg.py edid [file]     read the monitor EDID at 0x50
+#   sudo python3 scripts/dev/fl2000-reg.py edid-wait [file]  retry for 60 s while you replug the cable
+#   sudo python3 scripts/dev/fl2000-reg.py edid-quiet [file] edid with the chip's own EDID/monitor detection off
+#   sudo python3 scripts/dev/fl2000-reg.py diag            programmed timings and PLL, and the frame rate the chip really runs at
+#   sudo python3 scripts/dev/fl2000-reg.py sweep           with a mode that shows nothing active: try other pixel clocks and sync polarities
+#   sudo python3 scripts/dev/fl2000-reg.py read 0x803c
+#   sudo python3 scripts/dev/fl2000-reg.py write 0x803c 0x0
+#   sudo python3 scripts/dev/fl2000-reg.py set 0x802c 26   set bit 26
+#   sudo python3 scripts/dev/fl2000-reg.py clear 0x802c 26
 #
 # The 'edid' command drives the chip's I2C engine exactly like the kernel driver
 # does, so it can collide with the driver's own use of it (the IT66121 polling at

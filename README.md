@@ -37,8 +37,9 @@ fixes the bugs that kept it from ever lighting up a monitor:
 - **📺 Reads your monitor's EDID** — native resolution instead of 1024x768
   fallback modes.
 - **🔌 Survives unplug, USB resets and suspend** — fixed the deadlocks,
-  use-after-frees and Oopses that took the whole kernel down on disconnect; a
-  USB reset or a suspend no longer looks like an unplug to the compositor.
+  use-after-frees and Oopses that took the whole kernel down on disconnect;
+  the picture comes back by itself after a suspend, and a USB reset rebinds
+  the driver cleanly.
 - **🚀 Zero-copy with GNOME** — it takes the framebuffers the compositor renders
   on the GPU, including the 10-bit formats Mutter uses, and reads them at
   ~8 ms per 1080p frame.
@@ -50,11 +51,12 @@ fixes the bugs that kept it from ever lighting up a monitor:
 > desktop at **1920x1080@60** on HDMI and at the native 1366x768 of an old VGA
 > monitor. Open work is tracked in [Known limitations](#-known-limitations).
 >
-> **Upstream:** the driver is being submitted to the mainline kernel (RFC on
-> [dri-devel](https://lore.kernel.org/dri-devel/?q=fl2000), November 2026). The
-> version under review drops the 10-bit formats at the maintainers' request,
-> which makes Mutter 51.1 leak GPU memory until its fix is released, so this
-> branch keeps them for now.
+> **Upstream:** the driver is being submitted to the mainline kernel (v3 on
+> [dri-devel](https://lore.kernel.org/dri-devel/?q=fl2000), December 2026), and
+> `main` builds exactly the driver under review. The only addition is
+> `compat/patches/`, applied at build time: it brings back the 10-bit formats
+> the maintainers asked to drop, as without them Mutter 51.1 leaks GPU memory
+> until its fix is released.
 
 ---
 
@@ -72,7 +74,7 @@ Check whether yours is one of them:
 lsusb -d 1d5c:2000
 ```
 
-Tested on Arch Linux, kernels 7.1.x and 7.2.x, HP Pavilion 15 (amdgpu), LG 22MP55
+Tested on Arch Linux, kernels 7.1.x to 7.3.x, HP Pavilion 15 (amdgpu), LG 22MP55
 monitor on HDMI and LG 19EN43 on VGA.
 Other boards with the same chips should work — reports are welcome in
 [Issues](https://github.com/FaureGalliard/fl2000-drm/issues).
@@ -181,9 +183,13 @@ fl2000_i2c.c             I²C adapter over USB control transfers
 fl2000_interrupt.c       interrupt endpoint, hot-plug events
 fl2000_registers.[ch]    FL2000 register map (regmap)
 fl2000_it66121.[ch]      IT66121 HDMI bridge
-scripts/                 field tests and register tools
+compat/                  out-of-tree build: older 7.x kernels, DRM helpers,
+                         and patches/ (the 10-bit formats for Mutter)
+scripts/hw-test/         field tests on the adapter
+scripts/dev/             register tool, framebuffer dump, frame layout test
+scripts/upstream/        generates the kernel patch series
 scripts/vm-test/         tests against an emulated FL2000 in a VM
-docs/                    development notes and field test logs
+docs/                    development notes; docs/logs/ has the field test logs
 ```
 
 The full hardware map, the meaning of every DDC status code and the history of
@@ -271,11 +277,11 @@ button brings the picture back.
 Run the field test from a TTY (Ctrl+Alt+F3) and attach the log to an issue:
 
 ```bash
-sudo bash scripts/fl2000-field-test.sh
+sudo bash scripts/hw-test/fl2000-field-test.sh
 ```
 
 It captures module/USB/DRM state, connectors, modes, EDID, a modeset color-bar
-test and `dmesg` into `docs/field-test-HH_MM.log`.
+test and `dmesg` into `docs/logs/YYYY-MM-DD_field-test-HH_MM.log`.
 
 </details>
 
@@ -287,8 +293,9 @@ test and `dmesg` into `docs/field-test-HH_MM.log`.
 - One monitor at a time: the chip has a single monitor sense input, so a VGA
   monitor is not seen while one is on HDMI.
 - VGA-only adapters (without an IT66121) are not supported.
-- Hot replug under GNOME may need a new login (see
-  [Troubleshooting](#-troubleshooting)).
+- After a hot replug or a USB reset, GNOME may need a new login to show the
+  output again (see [Troubleshooting](#-troubleshooting)).
+- No hardware cursor plane: the compositor draws the pointer into the frame.
 - Multiple adapters at once are untested.
 
 ---

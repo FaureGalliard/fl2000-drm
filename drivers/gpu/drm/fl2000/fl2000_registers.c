@@ -80,17 +80,18 @@ static const struct regmap_config fl2000_regmap_config = {
 int fl2000_set_pll(struct regmap *regmap, struct fl2000_pll *pll)
 {
 	u32 val;
+	int ret;
 
 	val = FIELD_PREP(FL2000_VGA_PLL_PRESCALER, pll->prescaler) |
 	      FIELD_PREP(FL2000_VGA_PLL_MULTIPLIER, pll->multiplier) |
 	      FIELD_PREP(FL2000_VGA_PLL_DIVISOR, pll->divisor) |
 	      FIELD_PREP(FL2000_VGA_PLL_FUNCTION, pll->function);
-	regmap_write(regmap, FL2000_VGA_PLL_REG, val);
+	ret = regmap_write(regmap, FL2000_VGA_PLL_REG, val);
+	if (ret)
+		return ret;
 
 	val = FL2000_VGA_CTRL_ACLK_FORCE_PLL_UP;
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, val, val);
-
-	return 0;
+	return regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, val, val);
 }
 
 /*
@@ -115,24 +116,30 @@ bool fl2000_force_connect_active(struct regmap *regmap)
 
 int fl2000_set_timings(struct regmap *regmap, struct fl2000_timings *timings)
 {
-	regmap_write(regmap, FL2000_VGA_HSYNC_REG1,
-		     FIELD_PREP(FL2000_VGA_HSYNC1_HACTIVE, timings->hactive) |
-		     FIELD_PREP(FL2000_VGA_HSYNC1_HTOTAL, timings->htotal));
+	int ret;
 
-	regmap_write(regmap, FL2000_VGA_HSYNC_REG2,
-		     FIELD_PREP(FL2000_VGA_HSYNC2_HSYNC_WIDTH, timings->hsync_width) |
-		     FIELD_PREP(FL2000_VGA_HSYNC2_HSTART, timings->hstart));
+	ret = regmap_write(regmap, FL2000_VGA_HSYNC_REG1,
+			   FIELD_PREP(FL2000_VGA_HSYNC1_HACTIVE, timings->hactive) |
+			   FIELD_PREP(FL2000_VGA_HSYNC1_HTOTAL, timings->htotal));
+	if (ret)
+		return ret;
 
-	regmap_write(regmap, FL2000_VGA_VSYNC_REG1,
-		     FIELD_PREP(FL2000_VGA_VSYNC1_VACTIVE, timings->vactive) |
-		     FIELD_PREP(FL2000_VGA_VSYNC1_VTOTAL, timings->vtotal));
+	ret = regmap_write(regmap, FL2000_VGA_HSYNC_REG2,
+			   FIELD_PREP(FL2000_VGA_HSYNC2_HSYNC_WIDTH, timings->hsync_width) |
+			   FIELD_PREP(FL2000_VGA_HSYNC2_HSTART, timings->hstart));
+	if (ret)
+		return ret;
 
-	regmap_write(regmap, FL2000_VGA_VSYNC_REG2,
-		     FIELD_PREP(FL2000_VGA_VSYNC2_VSYNC_WIDTH, timings->vsync_width) |
-		     FIELD_PREP(FL2000_VGA_VSYNC2_VSTART, timings->vstart) |
-		     FIELD_PREP(FL2000_VGA_VSYNC2_START_LATENCY, timings->vstart));
+	ret = regmap_write(regmap, FL2000_VGA_VSYNC_REG1,
+			   FIELD_PREP(FL2000_VGA_VSYNC1_VACTIVE, timings->vactive) |
+			   FIELD_PREP(FL2000_VGA_VSYNC1_VTOTAL, timings->vtotal));
+	if (ret)
+		return ret;
 
-	return 0;
+	return regmap_write(regmap, FL2000_VGA_VSYNC_REG2,
+			    FIELD_PREP(FL2000_VGA_VSYNC2_VSYNC_WIDTH, timings->vsync_width) |
+			    FIELD_PREP(FL2000_VGA_VSYNC2_VSTART, timings->vstart) |
+			    FIELD_PREP(FL2000_VGA_VSYNC2_START_LATENCY, timings->vstart));
 }
 
 int fl2000_set_pixfmt(struct regmap *regmap, u32 bytes_pix)
@@ -146,29 +153,33 @@ int fl2000_set_pixfmt(struct regmap *regmap, u32 bytes_pix)
 	val = FL2000_VGA_CTRL_PXCLK_DAC_OUTPUT_EN | FL2000_VGA_CTRL_PXCLK_CLEAR_WATERMARK;
 	if (bytes_pix == 2)
 		val |= FL2000_VGA_CTRL_PXCLK_VGA565_MODE;
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_PXCLK, mask, val);
 
-	return 0;
+	return regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_PXCLK, mask, val);
 }
 
 int fl2000_set_transfers(struct regmap *regmap)
 {
 	u32 mask;
+	int ret;
 
 	mask = FL2000_VGA_CTRL_ACLK_USE_PKT_PENDING | FL2000_VGA_CTRL_ACLK_USE_ZERO_TD |
 	       FL2000_VGA_CTRL_ACLK_USE_ZERO_PKT_LEN;
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, mask,
-			  FL2000_VGA_CTRL_ACLK_USE_ZERO_PKT_LEN);
+	ret = regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, mask,
+				FL2000_VGA_CTRL_ACLK_USE_ZERO_PKT_LEN);
+	if (ret)
+		return ret;
 
-	regmap_write_bits(regmap, FL2000_VGA_ISOCH_REG, FL2000_VGA_ISOCH_MFRAME_CNT, 0);
-
-	return 0;
+	return regmap_write_bits(regmap, FL2000_VGA_ISOCH_REG, FL2000_VGA_ISOCH_MFRAME_CNT, 0);
 }
 
 int fl2000_reset(struct regmap *regmap)
 {
-	regmap_write_bits(regmap, FL2000_RST_CTRL_REG, FL2000_RST_CTRL_SW_RESET,
-			  FL2000_RST_CTRL_SW_RESET);
+	int ret;
+
+	ret = regmap_write_bits(regmap, FL2000_RST_CTRL_REG, FL2000_RST_CTRL_SW_RESET,
+				FL2000_RST_CTRL_SW_RESET);
+	if (ret)
+		return ret;
 
 	msleep(FL2000_HW_RST_MDELAY);
 
@@ -177,52 +188,59 @@ int fl2000_reset(struct regmap *regmap)
 
 int fl2000_afe_magic(struct regmap *regmap)
 {
-	regmap_write_bits(regmap, FL2000_USB_LPM_REG, FL2000_USB_LPM_MAGIC, FL2000_USB_LPM_MAGIC);
-
-	return 0;
+	return regmap_write_bits(regmap, FL2000_USB_LPM_REG, FL2000_USB_LPM_MAGIC,
+				 FL2000_USB_LPM_MAGIC);
 }
 
 int fl2000_usb_magic(struct regmap *regmap)
 {
 	u32 val;
+	int ret;
 
 	/* Writing DONE as 0 would start an I2C operation, see fl2000_i2c_dword() */
 	val = FL2000_VGA_I2C_SC_MONITOR_DETECT | FL2000_VGA_I2C_SC_EDID_DETECT |
 	      FL2000_VGA_I2C_SC_DONE;
-	regmap_write_bits(regmap, FL2000_VGA_I2C_SC_REG, val, val);
+	ret = regmap_write_bits(regmap, FL2000_VGA_I2C_SC_REG, val, val);
+	if (ret)
+		return ret;
 
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_3, FL2000_VGA_CTRL3_WAKEUP_CLR_EN, 0);
+	ret = regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_3, FL2000_VGA_CTRL3_WAKEUP_CLR_EN, 0);
+	if (ret)
+		return ret;
 
 	val = FL2000_USB_LPM_U1_REJECT | FL2000_USB_LPM_U2_REJECT;
-	regmap_write_bits(regmap, FL2000_USB_LPM_REG, val, val);
+	ret = regmap_write_bits(regmap, FL2000_USB_LPM_REG, val, val);
+	if (ret)
+		return ret;
 
-	regmap_write_bits(regmap, FL2000_USB_CTRL_REG, FL2000_USB_CTRL_WAKE_NRDY, 0);
-
-	return 0;
+	return regmap_write_bits(regmap, FL2000_USB_CTRL_REG, FL2000_USB_CTRL_WAKE_NRDY, 0);
 }
 
 /* The interrupts about monitors: they matter from the moment the device is up, mode or no mode */
 int fl2000_enable_sink_interrupts(struct regmap *regmap)
 {
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, FL2000_VGA_CTRL_ACLK_EDID_MON_INT_EN,
-			  FL2000_VGA_CTRL_ACLK_EDID_MON_INT_EN);
+	int ret;
 
-	regmap_write_bits(regmap, FL2000_VGA_CTRL2_REG_ACLK, FL2000_VGA_CTRL2_ACLK_HDMI_INT_EN,
-			  FL2000_VGA_CTRL2_ACLK_HDMI_INT_EN);
+	ret = regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK,
+				FL2000_VGA_CTRL_ACLK_EDID_MON_INT_EN,
+				FL2000_VGA_CTRL_ACLK_EDID_MON_INT_EN);
+	if (ret)
+		return ret;
 
-	return 0;
+	return regmap_write_bits(regmap, FL2000_VGA_CTRL2_REG_ACLK,
+				 FL2000_VGA_CTRL2_ACLK_HDMI_INT_EN,
+				 FL2000_VGA_CTRL2_ACLK_HDMI_INT_EN);
 }
 
-/* All of them, for while a frame is being sent */
-int fl2000_enable_interrupts(struct regmap *regmap)
+/* The interrupts about the frames being sent */
+int fl2000_stream_interrupts(struct regmap *regmap, bool enable)
 {
 	u32 mask, val;
 
 	val = FL2000_VGA_CTRL_ACLK_VGA_ERR_INT_EN | FL2000_VGA_CTRL_ACLK_LBUF_ERR_INT_EN;
 	mask = val | FL2000_VGA_CTRL_ACLK_FEEDBACK_INT_EN;
-	regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, mask, val);
 
-	return fl2000_enable_sink_interrupts(regmap);
+	return regmap_write_bits(regmap, FL2000_VGA_CTRL_REG_ACLK, mask, enable ? val : 0);
 }
 
 /*

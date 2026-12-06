@@ -19,7 +19,7 @@ spelling.txt
 .settings
 .cache.mk
 .vscode-ctags
-.vscode/*
+.vscode/
 outgoing/
 .compat-build/
 
@@ -29,3 +29,7 @@ CLAUDE.md
 
 # Personal study notes
 docs/aprendizaje-fl2000*.pdf
+__pycache__/
+
+# Copies of built modules kept as backups and test candidates
+modules/

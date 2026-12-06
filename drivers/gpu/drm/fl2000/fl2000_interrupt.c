@@ -19,8 +19,6 @@ struct fl2000_intr {
 	struct workqueue_struct *work_queue;
 	/* Sink events read by anyone, not yet reported to userspace */
 	atomic_t events;
-	/* Read by anyone since the last call of fl2000_intr_sink_changed(): the monitor changed */
-	atomic_t sink_changed;
 };
 
 #define FL2000_SINK_EVENTS (FL2000_VGA_STATUS_HDMI_EVENT | FL2000_VGA_STATUS_MONITOR_EVENT | \
@@ -39,24 +37,8 @@ static int fl2000_intr_read_status(struct fl2000_intr *intr, u32 *status)
 		return ret;
 
 	atomic_or(*status & FL2000_SINK_EVENTS, &intr->events);
-	if (*status & (FL2000_VGA_STATUS_MONITOR_EVENT | FL2000_VGA_STATUS_EDID_EVENT))
-		atomic_set(&intr->sink_changed, 1);
 
 	return 0;
-}
-
-/**
- * fl2000_intr_sink_changed() - has the chip reported a monitor change since the last call
- * @intr: interrupt context
- *
- * Asked whenever the EDID is about to be used. The answer does not depend on who read the status
- * first: the connector detection, or the interrupt work and whether userspace was there yet.
- *
- * Return: true if the EDID must be read again
- */
-bool fl2000_intr_sink_changed(struct fl2000_intr *intr)
-{
-	return atomic_xchg(&intr->sink_changed, 0);
 }
 
 /**
@@ -78,6 +60,14 @@ int fl2000_intr_monitor_connected(struct fl2000_intr *intr)
 	ret = fl2000_intr_read_status(intr, &status);
 	if (ret)
 		return ret;
+
+	/*
+	 * The read took the events with it: have them reported, and the IT66121 acknowledged,
+	 * which the interrupt endpoint may never ask for now. Before fl2000_intr_start() the work
+	 * is disabled and this does nothing; the events wait for it.
+	 */
+	if (status & FL2000_SINK_EVENTS)
+		queue_work(intr->work_queue, &intr->work);
 
 	if (fl2000_force_connect_active(intr->regmap))
 		return 0;
@@ -127,7 +117,7 @@ static void fl2000_intr_completion(struct urb *urb)
  * @regmap: FL2000 registers
  * @drm: DRM device that receives the hotplug events
  *
- * Called when the DRM device is set up. Starts polling the interrupt endpoint.
+ * Called when the DRM device is set up. fl2000_intr_start() starts polling the interrupt endpoint.
  *
  * Return: interrupt context, or an ERR_PTR() on failure
  */
@@ -157,8 +147,9 @@ struct fl2000_intr *fl2000_intr_create(struct usb_device *usb_dev, struct regmap
 	intr->regmap = regmap;
 	intr->drm = drm;
 	INIT_WORK(&intr->work, &fl2000_intr_work);
+	/* No hotplug event before the device is registered: fl2000_intr_start() enables it */
+	disable_work(&intr->work);
 	atomic_set(&intr->events, 0);
-	atomic_set(&intr->sink_changed, 0);
 
 	ret = -ENOMEM;
 	intr->urb = usb_alloc_urb(0, GFP_KERNEL);
@@ -179,13 +170,6 @@ struct fl2000_intr *fl2000_intr_create(struct usb_device *usb_dev, struct regmap
 	intr->urb->transfer_dma = intr->transfer_dma;
 	intr->urb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
 
-	/* Start checking for interrupts */
-	ret = usb_submit_urb(intr->urb, GFP_KERNEL);
-	if (ret) {
-		dev_err(&usb_dev->dev, "URB submission failed (%d)\n", ret);
-		goto err_destroy;
-	}
-
 	return intr;
 
 err_destroy:
@@ -205,34 +189,42 @@ err_destroy:
 void fl2000_intr_quiesce(struct fl2000_intr *intr)
 {
 	usb_poison_urb(intr->urb);
-	cancel_work_sync(&intr->work);
+	disable_work_sync(&intr->work);
 }
 
 /**
  * fl2000_intr_suspend() - stop polling the interrupt endpoint for system sleep
  * @intr: interrupt context
  *
- * Unlike fl2000_intr_quiesce(), the URB can be submitted again by fl2000_intr_resume().
+ * Unlike fl2000_intr_quiesce(), the URB can be submitted again by fl2000_intr_start().
  */
 void fl2000_intr_suspend(struct fl2000_intr *intr)
 {
 	usb_kill_urb(intr->urb);
-	cancel_work_sync(&intr->work);
+	disable_work_sync(&intr->work);
 }
 
 /**
- * fl2000_intr_resume() - poll the interrupt endpoint again after system sleep
+ * fl2000_intr_start() - poll the interrupt endpoint
  * @intr: interrupt context
+ *
+ * When the display is ready to hear about monitors: its hotplug events must find the DRM device
+ * registered, and after system sleep the pipeline restored.
  *
  * Return: 0 on success, the URB submission error otherwise
  */
-int fl2000_intr_resume(struct fl2000_intr *intr)
+int fl2000_intr_start(struct fl2000_intr *intr)
 {
 	int ret;
+
+	enable_work(&intr->work);
 
 	ret = usb_submit_urb(intr->urb, GFP_KERNEL);
 	if (ret)
 		dev_err(&intr->usb_dev->dev, "URB submission failed (%d)\n", ret);
+
+	/* Report what reads of the status took in the meantime */
+	queue_work(intr->work_queue, &intr->work);
 
 	return ret;
 }

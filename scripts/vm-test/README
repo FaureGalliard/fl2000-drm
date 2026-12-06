@@ -10,7 +10,7 @@ costs a reboot or a crash on the real thing: unplug, unbind, rmmod, USB resets, 
 and the frame layout, under KASAN, lockdep, kmemleak and fault injection.
 
 Kernel (a checkout with the driver in drivers/gpu/drm/fl2000/ and its Kconfig hook,
-such as what scripts/make-upstream-series.sh leaves, and with a clean source tree):
+such as what scripts/upstream/make-upstream-series.sh leaves, and with a clean source tree):
 
     make O=$KB x86_64_defconfig
     cat scripts/vm-test/kernel.config >> $KB/.config
@@ -27,12 +27,12 @@ python3 on the host:
 The last line of the suite is "### RESULT: n failures". The panic after it is init
 exiting while the VM powers off. Suites: all and archall (no fault injection, for a
 kernel without it), and what they are made of, see the end of init.sh. Standing alone:
-race; fbcon, with fbcon=map:0; two, with dummy_hcd.num=2; and suspfail, with a module
-where drm_mode_config_helper_suspend() is made to fail.
+race; fbcon, with fbcon=map:0; and two, with dummy_hcd.num=2. System sleep cannot be
+tested here: the emulator is a user process, frozen before the devices suspend.
 
 To run the kernel the machine runs, with the very module that gets installed, if its
 distribution builds dummy_hcd, raw_gadget and 9p: see mk-distro-initrd.sh. The result of
-both is in docs/vm-test-v2.log.
+both is in docs/logs/vm-test-v2.log.
 
 To run another build of the module, say an older version to see a test catch a bug:
 
@@ -44,5 +44,5 @@ driver crashes in all three.
 
 fl2000-t.c drives the DRM device: atomic commits with a pattern in the framebuffer,
 which verify_frame.py compares with the frame that reached the endpoint, including the
-word swap; a mode that would overflow the buffer size; cursor moves; commits while the
+word swap; a mode that would overflow the buffer size; commits while the
 device goes away; allocation failures through /proc/thread-self/fail-nth.
