@@ -41,8 +41,7 @@ fixes the bugs that kept it from ever lighting up a monitor:
   the picture comes back by itself after a suspend, and a USB reset rebinds
   the driver cleanly.
 - **🚀 Zero-copy with GNOME** — it takes the framebuffers the compositor renders
-  on the GPU, including the 10-bit formats Mutter uses, and reads them at
-  ~8 ms per 1080p frame.
+  on the GPU and reads them at ~8 ms per 1080p frame.
 - **⚡ Doesn't freeze your desktop** — pixel conversion no longer runs with
   interrupts disabled, so the rest of the system stays smooth while streaming.
 - **🔐 Secure Boot ready** — `install.sh` signs the module with a MOK key.
@@ -51,12 +50,11 @@ fixes the bugs that kept it from ever lighting up a monitor:
 > desktop at **1920x1080@60** on HDMI and at the native 1366x768 of an old VGA
 > monitor. Open work is tracked in [Known limitations](#-known-limitations).
 >
-> **Upstream:** the driver is being submitted to the mainline kernel (v3 on
+> **Upstream:** the driver is being submitted to the mainline kernel (v4 on
 > [dri-devel](https://lore.kernel.org/dri-devel/?q=fl2000), December 2026), and
-> `main` builds exactly the driver under review. The only addition is
-> `compat/patches/`, applied at build time: it brings back the 10-bit formats
-> the maintainers asked to drop, as without them Mutter 51.1 leaks GPU memory
-> until its fix is released.
+> `main` builds exactly the driver under review. GNOME needs **Mutter 51.2 or
+> newer**: Mutter 51.1 leaks GPU memory with drivers that, like this one, only
+> take XRGB8888 and RGB565, and the desktop stalls after a while.
 
 ---
 
@@ -74,7 +72,7 @@ Check whether yours is one of them:
 lsusb -d 1d5c:2000
 ```
 
-Tested on Arch Linux, kernels 7.1.x to 7.3.x, HP Pavilion 15 (amdgpu), LG 22MP55
+Tested on Arch Linux, kernels 7.1.x to 7.3.x (last on 7.3.11 with Mutter 51.2), HP Pavilion 15 (amdgpu), LG 22MP55
 monitor on HDMI and LG 19EN43 on VGA.
 Other boards with the same chips should work — reports are welcome in
 [Issues](https://github.com/FaureGalliard/fl2000-drm/issues).
@@ -183,8 +181,7 @@ fl2000_i2c.c             I²C adapter over USB control transfers
 fl2000_interrupt.c       interrupt endpoint, hot-plug events
 fl2000_registers.[ch]    FL2000 register map (regmap)
 fl2000_it66121.[ch]      IT66121 HDMI bridge
-compat/                  out-of-tree build: older 7.x kernels, DRM helpers,
-                         and patches/ (the 10-bit formats for Mutter)
+compat/                  out-of-tree build: older 7.x kernels, DRM helpers
 scripts/hw-test/         field tests on the adapter
 scripts/dev/             register tool, framebuffer dump, frame layout test
 scripts/upstream/        generates the kernel patch series

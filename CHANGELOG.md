@@ -5,6 +5,25 @@ History of the changes made to the driver since it was forked from
 behind each fix (symptoms, root causes, rejected theories) see
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+## Review round v4 (December 2026)
+
+`main` builds the driver of v4 exactly as sent to dri-devel on 28 December 2026,
+with no out-of-tree patch: the 10-bit formats are gone, as Mutter 51.2 fixes the
+leak they worked around (GNOME needs Mutter 51.2 or newer).
+
+- EDID extension blocks are kept; the probe undoes itself on every error and sets
+  the chip up before the I2C bus is registered; the register caches never trust
+  stale values.
+- The IT66121 is serialised by a mutex, reports its errors, masks every interrupt
+  but HPD, and sends no HDMI packets to DVI monitors.
+- 848x480 on VGA is rejected instead of programmed with a vsync of 0 (its 8-line
+  sync does not fit the 3-bit field): that was the "no signal" blamed on the
+  monitor.
+- Host controllers without scatter-gather are refused; every read of the
+  framebuffer stays on the fast streaming-load path, whatever its alignment.
+- Verified in the VM under KASAN (107 checks) and on the adapter on 7.3.11:
+  VGA, HDMI, both at once, suspend and USB reset.
+
 ## Review rounds v2 and v3 (November–December 2026)
 
 `main` now builds the driver of v3 as sent to dri-devel, plus the out-of-tree
