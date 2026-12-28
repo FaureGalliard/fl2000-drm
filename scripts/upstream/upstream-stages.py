@@ -84,9 +84,11 @@ d2 = cut(d2, '\t.reset_resume = fl2000_resume,\n')
 d1 = d2
 d1 = cut(d1, '#include "fl2000_it66121.h"\n')
 d1 = cut(d1, '\tstruct drm_bridge *bridge;\n')
-d1 = cut(d1, '\t/* The IT66121 is looked for with the I2C engine', '\tret = fl2000_claim_interfaces(')
-d1 = cut(d1, '\tif (ret)\n\t\tgoto err_destroy_bridge;\n', None, '\tif (ret)\n\t\treturn ret;\n')
-d1 = cut(d1, '\nerr_destroy_bridge:\n', '}\n\nstatic void fl2000_disconnect(')
+d1 = cut(d1, '\t/*\n\t * Set the chip up before the I2C adapter exists', '\tdevs->adapter = fl2000_i2c_init(')
+d1 = cut(d1, '\tdevs->bridge = it66121_create(', '\tret = fl2000_claim_interfaces(')
+d1 = cut(d1, '\tif (ret)\n\t\tgoto err_destroy_bridge;\n', None,
+         '\tif (ret)\n\t\tgoto err_altsetting;\n')
+d1 = cut(d1, 'err_destroy_bridge:\n\tit66121_destroy(devs->bridge);\n')
 d1 = cut(d1, '\tit66121_destroy(devs->bridge);\n\n')
 
 # --- fl2000.h, patch 3: no interrupt or DRM device yet ---
