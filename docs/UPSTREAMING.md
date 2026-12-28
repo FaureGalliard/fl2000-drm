@@ -7,6 +7,13 @@ Resume `Documentation/process/submitting-patches.rst`,
 `Documentation/gpu/introduction.rst` aplicados a este driver. Leer esos
 documentos antes del primer envío vale la pena; esto es el atajo.
 
+## Enviado: v3 (7 de diciembre de 2026, 03:28 UTC)
+
+`[PATCH v3 0/4]`, con una carta corta y una sola pregunta (el IT66121 propio). Sashiko
+respondió con 42 hallazgos; Jie Feng respondió a los parches 1 y 2 y Markus Elfring sugirió
+`scoped_guard()`. Todo está corregido para la v4 (rama `fix/sashiko-v3`, ver
+`docs/DEVELOPMENT.md`). El changelog de la v4 está en `docs/upstream/v4-changes.txt`.
+
 ## Enviado: v2 (12 de noviembre de 2026, 03:34 UTC)
 
 `[PATCH v2 0/4] drm: Add Fresco Logic FL2000 USB display driver`, ya sin "RFC", a

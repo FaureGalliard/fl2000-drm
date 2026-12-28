@@ -1,0 +1,30 @@
+Changes in v4, for the cover letter ("EDITME" of `b4 prep --edit-cover`). Check
+the hardware line against what was really tested before sending.
+
+Changes in v4:
+- Patch 1: EDID blocks above 1 read as zeros instead of failing, so the
+  core keeps blocks 0 and 1; the probe checks it got interface 0, puts
+  it back on altsetting 0 on every error, and sets the chip up before
+  the I2C adapter is registered; 10-bit and out-of-range I2C addresses
+  are rejected; the register cache is dropped after a software reset,
+  and the regmap only covers the registers the driver knows.
+- Patch 2: a mutex serialises the IT66121 register sequences; set-up,
+  interrupt start and mode set return their errors; the AFE is fired
+  after the resets are released; DVI sinks get no packets; every
+  interrupt but HPD is masked; the regmap and the other resources live
+  on the USB interface instead of the I2C client; a .mode_valid keeps
+  HDMI between 25 and 148.5 MHz.
+- Patch 3: host controllers without scatter-gather are refused and the
+  segments are capped to what the controller maps; XRGB8888 is read as
+  little endian; spans are read from 16-byte aligned addresses; a
+  commit's damage is converted as one generation; scoped_guard() in the
+  URB completion.
+- Patch 4: the PLL search tries only the divisors around the ideal one
+  (same results, far fewer divisions); modes whose sync widths do not
+  fit their register fields are rejected; the bandwidth check covers an
+  off-screen plane; suspend and resume error paths fixed; polling is set
+  up before registration; fbdev uses RGB565 on high speed.
+- Every header and file includes what it uses.
+
+From the Sashiko review of v3, Jie Feng (includes, regmap, EDID) and
+Markus Elfring (scoped_guard).
