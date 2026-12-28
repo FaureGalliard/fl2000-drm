@@ -6,10 +6,14 @@
  */
 
 #include <drm/drm_atomic_state_helper.h>
+#include <drm/drm_bridge.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modes.h>
+#include <drm/drm_modeset_helper_vtables.h>
+#include <drm/drm_print.h>
+#include <drm/drm_probe_helper.h>
 
 #include "fl2000.h"
 #include "fl2000_it66121.h"
@@ -99,6 +103,10 @@ static int fl2000_vga_get_modes(struct drm_connector *connector)
 
 	if (!drm_dev_enter(connector->dev, &idx))
 		return 0;
+
+	/* The DDC bus is shared, and after a reset the IT66121 holds it */
+	if (vga->hdmi_bridge)
+		it66121_free_ddc(vga->hdmi_bridge);
 
 	drm_edid = drm_edid_read_custom(connector, fl2000_vga_read_block, vga);
 	drm_edid_connector_update(connector, drm_edid);

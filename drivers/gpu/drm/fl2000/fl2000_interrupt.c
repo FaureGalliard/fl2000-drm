@@ -54,8 +54,16 @@ static int fl2000_intr_read_status(struct fl2000_intr *intr, u32 *status)
  */
 int fl2000_intr_monitor_connected(struct fl2000_intr *intr)
 {
+	bool forced;
 	u32 status;
 	int ret;
+
+	/*
+	 * Before and after the read: the HDMI encoder may set or clear the force meanwhile, from a
+	 * commit that takes no lock this path holds, and a forced sense read just before it is
+	 * cleared would be a phantom VGA monitor.
+	 */
+	forced = fl2000_force_connect_active(intr->regmap);
 
 	ret = fl2000_intr_read_status(intr, &status);
 	if (ret)
@@ -69,7 +77,7 @@ int fl2000_intr_monitor_connected(struct fl2000_intr *intr)
 	if (status & FL2000_SINK_EVENTS)
 		queue_work(intr->work_queue, &intr->work);
 
-	if (fl2000_force_connect_active(intr->regmap))
+	if (forced || fl2000_force_connect_active(intr->regmap))
 		return 0;
 
 	return !!(status & FL2000_VGA_STATUS_MONITOR_STATUS);

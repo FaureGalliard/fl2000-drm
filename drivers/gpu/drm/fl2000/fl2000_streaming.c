@@ -14,6 +14,7 @@
  * (C) Copyright 2018-2020, Artem Mygaiev
  */
 
+#include <linux/dma-mapping.h>
 #include <linux/highmem.h>
 #include <linux/iosys-map.h>
 #include <linux/scatterlist.h>
@@ -43,6 +44,9 @@
 /* Must cover FL2000_MAX_WIDTH from fl2000_drm.c */
 #define FL2000_MAX_LINE_PIXELS 4096
 
+/* The read of a line starts and ends up to 16 bytes out of it, see fl2000_read_span() */
+#define FL2000_LINE_BUF_SIZE (FL2000_MAX_LINE_PIXELS * sizeof(u32) + 32)
+
 struct fl2000_stream;
 
 struct fl2000_stream_buf {
@@ -58,6 +62,8 @@ struct fl2000_stream_buf {
 
 struct fl2000_stream {
 	struct usb_device *usb_dev;
+	/* Largest scatterlist segment the host controller can map */
+	unsigned int max_segment;
 	/* Each buffer journey: render (free) -> wait (in flight) -> render */
 	struct list_head render_list;
 	struct list_head wait_list;
@@ -80,6 +86,8 @@ struct fl2000_stream {
 	 * instead of copying the whole frame.
 	 */
 	struct drm_rect damage_log[FL2000_DAMAGE_LOG];
+	/* What the update in progress changed, logged as one generation when it ends */
+	struct drm_rect update;
 	/*
 	 * The buffer that carries the most recent content. Only the send path
 	 * writes a buffer, and never one that is in flight, so it can be
@@ -102,7 +110,7 @@ struct fl2000_stream {
 	atomic_t damage_px_total;
 	ktime_t last_report;
 	/* Cached staging buffer for one scanline of source pixels */
-	u32 *line_buf;
+	u8 *line_buf;
 };
 
 /*
@@ -165,7 +173,7 @@ static void fl2000_free_sb(struct fl2000_stream_buf *sb)
 	for (int i = 0; i < sb->nr_pages && sb->pages[i]; i++)
 		__free_page(sb->pages[i]);
 
-	kfree(sb->pages);
+	kvfree(sb->pages);
 
 	kfree(sb);
 }
@@ -182,7 +190,8 @@ static struct fl2000_stream_buf *fl2000_alloc_sb(struct fl2000_stream *stream, u
 
 	sb->stream = stream;
 
-	sb->pages = kzalloc_objs(*sb->pages, nr_pages);
+	/* 6075 pointers at 3840x2160: no need for them to be contiguous */
+	sb->pages = kvzalloc_objs(*sb->pages, nr_pages);
 	if (!sb->pages)
 		goto error;
 
@@ -194,9 +203,17 @@ static struct fl2000_stream_buf *fl2000_alloc_sb(struct fl2000_stream *stream, u
 			goto error;
 	}
 
-	ret = sg_alloc_table_from_pages(&sb->sgt, sb->pages, nr_pages, 0, size, GFP_KERNEL);
+	ret = sg_alloc_table_from_pages_segment(&sb->sgt, sb->pages, nr_pages, 0, size,
+						stream->max_segment, GFP_KERNEL);
 	if (ret != 0)
 		goto error;
+
+	/* A controller with a short list (see fl2000_stream_create()) */
+	if (sb->sgt.orig_nents > stream->usb_dev->bus->sg_tablesize) {
+		dev_err(&stream->usb_dev->dev, "Frame needs %u segments, the controller takes %u\n",
+			sb->sgt.orig_nents, stream->usb_dev->bus->sg_tablesize);
+		goto error;
+	}
 
 	sb->vaddr = vmap(sb->pages, nr_pages, VM_MAP, PAGE_KERNEL);
 	if (!sb->vaddr)
@@ -256,11 +273,9 @@ static void fl2000_stream_data_completion(struct urb *urb)
 {
 	struct fl2000_stream_buf *cur_sb = urb->context;
 	struct fl2000_stream *stream = cur_sb->stream;
-	unsigned long flags;
 
-	spin_lock_irqsave(&stream->list_lock, flags);
-	list_move_tail(&cur_sb->list, &stream->render_list);
-	spin_unlock_irqrestore(&stream->list_lock, flags);
+	scoped_guard(spinlock_irqsave, &stream->list_lock)
+		list_move_tail(&cur_sb->list, &stream->render_list);
 
 	atomic_inc(&stream->frames);
 
@@ -359,10 +374,14 @@ static void fl2000_copy_rect(struct fl2000_stream *stream, void *dst, const stru
 /*
  * Fill one URB buffer with what should be on screen now, the shadow frame. A
  * buffer that is only a few generations behind replays the damage rectangles
- * since, rather than copying the whole frame.
+ * since, rather than copying the whole frame, unless they cover as much.
+ *
+ * Return: true if the buffer was written
  */
-static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stream_buf *sb)
+static bool fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stream_buf *sb)
 {
+	bool written = false;
+
 	/*
 	 * Never block here. fl2000_stream_compress() holds the mutex for as
 	 * long as one conversion takes, and waiting for it stops URB
@@ -378,20 +397,32 @@ static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stre
 		if (newest && newest != sb && sb->seq != newest->seq) {
 			memcpy(sb->vaddr, newest->vaddr, stream->buf_size);
 			sb->seq = newest->seq;
+			written = true;
 		}
 
-		return;
+		return written;
 	}
 
 	if (!stream->shadow) {
 		mutex_unlock(&stream->shadow_lock);
-		return;
+		return false;
 	}
 
 	if (sb->seq != stream->shadow_seq) {
 		u32 behind = stream->shadow_seq - sb->seq;
+		u64 area = 0;
 
-		if (!sb->seq || behind >= FL2000_DAMAGE_LOG) {
+		if (sb->seq && behind < FL2000_DAMAGE_LOG)
+			for (u32 seq = sb->seq + 1; seq != stream->shadow_seq + 1; seq++) {
+				const struct drm_rect *r;
+
+				r = &stream->damage_log[seq % FL2000_DAMAGE_LOG];
+				area += (u64)drm_rect_width(r) * drm_rect_height(r);
+			}
+
+		/* Replaying as much as the frame is no cheaper than copying it once */
+		if (!sb->seq || behind >= FL2000_DAMAGE_LOG ||
+		    area >= (u64)stream->width * stream->height) {
 			memcpy(sb->vaddr, stream->shadow, stream->buf_size);
 		} else {
 			/*
@@ -405,10 +436,13 @@ static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stre
 		}
 
 		sb->seq = stream->shadow_seq;
+		written = true;
 	}
 
 	stream->newest_sb = sb;
 	mutex_unlock(&stream->shadow_lock);
+
+	return written;
 }
 
 static void fl2000_stream_work(struct work_struct *work)
@@ -418,6 +452,7 @@ static void fl2000_stream_work(struct work_struct *work)
 	struct usb_device *usb_dev = stream->usb_dev;
 	struct fl2000_stream_buf *cur_sb;
 	struct urb *data_urb, *eof_urb;
+	bool written;
 
 	while (READ_ONCE(stream->enabled)) {
 		/* Interruptible sleep: an idle stream may wait here indefinitely */
@@ -456,7 +491,7 @@ static void fl2000_stream_work(struct work_struct *work)
 		 * the duration. Holding list_lock (which disables IRQs) across
 		 * it starves the whole system.
 		 */
-		fl2000_stream_build(stream, cur_sb);
+		written = fl2000_stream_build(stream, cur_sb);
 
 		spin_lock_irq(&stream->list_lock);
 		list_add_tail(&cur_sb->list, &stream->wait_list);
@@ -474,9 +509,11 @@ static void fl2000_stream_work(struct work_struct *work)
 
 		/*
 		 * The frame was written through the vmap of the pages the URB sends: where
-		 * caches can alias, DMA mapping the pages does not see those writes.
+		 * caches can alias, DMA mapping the pages does not see those writes. A
+		 * resend of an unchanged buffer was flushed when it was written.
 		 */
-		flush_kernel_vmap_range(cur_sb->vaddr, stream->buf_size);
+		if (written)
+			flush_kernel_vmap_range(cur_sb->vaddr, stream->buf_size);
 
 		/* Endpoint 1 bulk out, the data is in the scatterlist */
 		usb_fill_bulk_urb(data_urb, usb_dev, usb_sndbulkpipe(usb_dev, 1), NULL,
@@ -519,13 +556,13 @@ static void fl2000_stream_work(struct work_struct *work)
  * in it (in bytes for 24bpp, in 16-bit words for 16bpp) and the x range is
  * absolute. 'sbuf' points at the first pixel of the span in the staging line.
  */
-static void fl2000_xrgb8888_to_rgb888_line(u8 *frame, size_t line, const u32 *sbuf, u32 x_start,
-					   u32 x_end)
+static void fl2000_xrgb8888_to_rgb888_line(u8 *frame, size_t line, const __le32 *sbuf,
+					   u32 x_start, u32 x_end)
 {
 	size_t xx = line + (size_t)x_start * 3;
 
 	for (unsigned int x = x_start; x < x_end; x++) {
-		u32 pix = *sbuf++;
+		u32 pix = le32_to_cpu(*sbuf++);
 
 		frame[xx++ ^ 4] = (pix & 0x000000FF) >> 0;
 		frame[xx++ ^ 4] = (pix & 0x0000FF00) >> 8;
@@ -541,7 +578,8 @@ static void fl2000_rgb565_to_frame_line(u16 *frame, size_t line, const u16 *sbuf
 }
 
 /*
- * Pull one span of source pixels into the cached line buffer.
+ * Pull one span of source pixels into the cached line buffer, and return where
+ * in it the span starts.
  *
  * A framebuffer imported from the primary GPU is mapped write-combining,
  * whether it sits in VRAM (I/O memory) or in system memory pinned for us,
@@ -550,34 +588,68 @@ static void fl2000_rgb565_to_frame_line(u16 *frame, size_t line, const u16 *sbuf
  * whole lines, about ten times faster. On our own cached shmem buffers a
  * non-temporal load is slower than a plain memcpy, so choose per source.
  *
- * Streaming loads move whole 16 bytes and fall back to the slow plain read for
- * any other length, and a line of 1366 pixels is 5464 bytes (78 ms instead of
- * 8 ms per frame). From a 16-byte aligned address the length can be rounded
- * up without leaving the buffer, whose size is whole pages; the pixels past
- * the span land in the line buffer but are not converted.
+ * Streaming loads move whole 16 bytes from 16-byte aligned addresses, and fall
+ * back to the slow plain read for anything else: a line of 1366 pixels is
+ * 5464 bytes (78 ms instead of 8 ms per frame), and so is the pitch that every
+ * other line of such a framebuffer starts at. The read is therefore widened to
+ * 16-byte boundaries on both sides, which never leaves the buffer: it starts
+ * on a page and its size is whole pages. The extra pixels land in the line
+ * buffer but are not converted.
  */
-static void fl2000_read_span(struct fl2000_stream *stream, const struct iosys_map *src_map,
-			     bool wc, size_t offset, size_t len)
+static void *fl2000_read_span(struct fl2000_stream *stream, const struct iosys_map *src_map,
+			      bool wc, size_t offset, size_t len)
 {
 	struct iosys_map dst = IOSYS_MAP_INIT_VADDR(stream->line_buf);
 	struct iosys_map src = *src_map;
 	uintptr_t addr;
+	size_t skew;
 
 	if (!wc) {
 		iosys_map_memcpy_from(stream->line_buf, src_map, offset, len);
-		return;
+		return stream->line_buf;
 	}
 
-	iosys_map_incr(&src, offset);
-	addr = src.is_iomem ? (uintptr_t)src.vaddr_iomem : (uintptr_t)src.vaddr;
-	if (IS_ALIGNED(addr, 16))
-		len = ALIGN(len, 16);
-	drm_memcpy_from_wc(&dst, &src, len);
+	addr = src.is_iomem ? (__force uintptr_t)src.vaddr_iomem : (uintptr_t)src.vaddr;
+	skew = (addr + offset) & 15;
+	if (skew > offset)
+		skew = 0;
+
+	iosys_map_incr(&src, offset - skew);
+	drm_memcpy_from_wc(&dst, &src, ALIGN(len + skew, 16));
+
+	return stream->line_buf + skew;
+}
+
+/**
+ * fl2000_stream_begin_update() - start converting the damage of one commit
+ * @stream: the stream
+ *
+ * The send path waits for none of it (it only tries the lock), and never sees half of a commit's
+ * damage: it gets the whole of it, logged as one generation, at fl2000_stream_end_update().
+ */
+void fl2000_stream_begin_update(struct fl2000_stream *stream)
+{
+	mutex_lock(&stream->shadow_lock);
+	stream->update = (struct drm_rect){ };
+}
+
+/**
+ * fl2000_stream_end_update() - make the damage of the commit current
+ * @stream: the stream
+ */
+void fl2000_stream_end_update(struct fl2000_stream *stream)
+{
+	if (drm_rect_visible(&stream->update)) {
+		stream->shadow_seq++;
+		stream->damage_log[stream->shadow_seq % FL2000_DAMAGE_LOG] = stream->update;
+	}
+	mutex_unlock(&stream->shadow_lock);
 }
 
 /*
  * Convert one damaged rectangle of the source framebuffer into the shadow
- * frame, from RGB565 if the device is sent that and from XRGB8888 otherwise.
+ * frame, between fl2000_stream_begin_update() and fl2000_stream_end_update(),
+ * from RGB565 if the device is sent that and from XRGB8888 otherwise.
  * The shadow is the only thing written here, so it is always the
  * complete current frame: an update can never be lost because no URB buffer
  * happened to be free.
@@ -591,32 +663,20 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 			    const struct drm_rect *src, const struct drm_rect *clip)
 {
 	unsigned int src_cpp = stream->bytes_pix == 2 ? 2 : sizeof(u32);
-	unsigned int line_px = 16 / src_cpp;
 	bool wc = imported || src_map->is_iomem;
 	struct drm_rect rect = *clip;
 	u32 dst_line_len;
 	u32 x_start, x_end, y_start, y_end;
 	size_t span;
-	int x1, x2;
+
+	lockdep_assert_held(&stream->shadow_lock);
 
 	if (!drm_rect_intersect(&rect, src))
 		return;
 
-	guard(mutex)(&stream->shadow_lock);
-
 	if (!stream->shadow || drm_rect_width(src) != stream->width ||
 	    drm_rect_height(src) != stream->height)
 		return;
-
-	/*
-	 * Streaming loads need 16-byte alignment, so the read may start and end
-	 * a few pixels out of the damage. Those pixels are not converted: only
-	 * the damage is known to be current.
-	 */
-	x1 = rect.x1 & ~(line_px - 1);
-	if (x1 < src->x1)
-		x1 = rect.x1;
-	x2 = min_t(int, ALIGN(rect.x2, line_px), src->x2);
 
 	/* From here on the coordinates are those of the frame */
 	x_start = rect.x1 - src->x1;
@@ -625,7 +685,7 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 	y_end = rect.y2 - src->y1;
 
 	dst_line_len = stream->width * stream->bytes_pix;
-	span = (x2 - x1) * src_cpp;
+	span = (size_t)drm_rect_width(&rect) * src_cpp;
 
 	for (unsigned int y = y_start; y < y_end; y++) {
 		/*
@@ -633,28 +693,33 @@ void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map
 		 * and convert from there: converting straight from an uncached
 		 * source issues one read per pixel.
 		 */
-		fl2000_read_span(stream, src_map, wc,
-				 (size_t)(y + src->y1) * pitch + (size_t)x1 * src_cpp, span);
+		void *line = fl2000_read_span(stream, src_map, wc,
+					      (size_t)(y + src->y1) * pitch +
+					      (size_t)rect.x1 * src_cpp, span);
 
 		switch (stream->bytes_pix) {
 		case 2:
 			fl2000_rgb565_to_frame_line(stream->shadow, (size_t)y * stream->width,
-						    (const u16 *)stream->line_buf + rect.x1 - x1,
-						    x_start, x_end);
+						    line, x_start, x_end);
 			break;
 		case 3:
 			fl2000_xrgb8888_to_rgb888_line(stream->shadow, (size_t)y * dst_line_len,
-						       stream->line_buf + (rect.x1 - x1),
-						       x_start, x_end);
+						       line, x_start, x_end);
 			break;
 		default:
 			break;
 		}
 	}
 
-	stream->shadow_seq++;
-	stream->damage_log[stream->shadow_seq % FL2000_DAMAGE_LOG] =
-		(struct drm_rect){ x_start, y_start, x_end, y_end };
+	/* Converted one by one, but replayed as their bounding box: copying is cheap */
+	if (drm_rect_visible(&stream->update)) {
+		stream->update.x1 = min_t(int, stream->update.x1, x_start);
+		stream->update.y1 = min_t(int, stream->update.y1, y_start);
+		stream->update.x2 = max_t(int, stream->update.x2, x_end);
+		stream->update.y2 = max_t(int, stream->update.y2, y_end);
+	} else {
+		stream->update = (struct drm_rect){ x_start, y_start, x_end, y_end };
+	}
 }
 
 int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
@@ -696,11 +761,20 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 		stream->buf_size = size;
 	} else if (width != stream->width || height != stream->height ||
 		   bytes_pix != stream->bytes_pix) {
+		struct fl2000_stream_buf *sb;
+
 		/*
-		 * The buffers stay, but the damage logged so far was recorded under the old
-		 * geometry: put every buffer out of its reach, onto the full-copy path.
+		 * The buffers stay, but nothing in them or in the shadow belongs to the new
+		 * geometry, nor does the damage logged so far: start from black, as with new
+		 * buffers. The stream is off, so they are all on the render list.
 		 */
-		stream->shadow_seq += FL2000_DAMAGE_LOG;
+		memset(stream->shadow, 0, size);
+		list_for_each_entry(sb, &stream->render_list, list) {
+			memset(sb->vaddr, 0, size);
+			sb->seq = 0;
+		}
+		stream->newest_sb = NULL;
+		stream->shadow_seq++;
 	}
 
 	stream->bytes_pix = bytes_pix;
@@ -775,9 +849,22 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev)
 		return ERR_PTR(ret);
 	}
 
+	/*
+	 * A frame is sent from scattered pages in one transfer. Controllers that cannot gather
+	 * them (dwc2, for one) would read the NULL transfer buffer instead.
+	 */
+	if (!usb_dev->bus->sg_tablesize || !usb_dev->bus->sysdev) {
+		dev_err(&usb_dev->dev, "The USB host controller does not support scatter-gather\n");
+		return ERR_PTR(-EOPNOTSUPP);
+	}
+
 	stream = kzalloc_obj(*stream);
 	if (!stream)
 		return ERR_PTR(-ENOMEM);
+
+	stream->max_segment = min_t(size_t, UINT_MAX,
+				    min_t(size_t, dma_get_max_seg_size(usb_dev->bus->sysdev),
+					  dma_max_mapping_size(usb_dev->bus->sysdev)));
 
 	INIT_WORK(&stream->work, &fl2000_stream_work);
 	INIT_LIST_HEAD(&stream->render_list);
@@ -790,7 +877,7 @@ struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev)
 	stream->usb_dev = usb_dev;
 
 	/* One scanline of source pixels, for the widest mode we advertise */
-	stream->line_buf = kmalloc_objs(*stream->line_buf, FL2000_MAX_LINE_PIXELS);
+	stream->line_buf = kmalloc(FL2000_LINE_BUF_SIZE, GFP_KERNEL);
 	stream->work_queue = alloc_ordered_workqueue("fl2000_stream", 0);
 	if (!stream->line_buf || !stream->work_queue) {
 		fl2000_stream_destroy(stream);
