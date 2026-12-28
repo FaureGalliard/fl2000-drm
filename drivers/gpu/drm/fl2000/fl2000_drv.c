@@ -79,6 +79,10 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 	struct usb_device *usb_dev = interface_to_usbdev(interface);
 	struct fl2000_devs *devs;
 
+	/* A dynamic ID (new_id in sysfs) matches every interface, not only this one */
+	if (interface->cur_altsetting->desc.bInterfaceNumber != FL2000_USBIF_AVCONTROL)
+		return -ENODEV;
+
 	if (usb_dev->speed < USB_SPEED_HIGH) {
 		dev_err(&interface->dev, "USB 1.1 is not supported\n");
 		return -ENODEV;
@@ -92,33 +96,42 @@ static int fl2000_probe(struct usb_interface *interface, const struct usb_device
 	}
 
 	devs = devm_kzalloc(&interface->dev, sizeof(*devs), GFP_KERNEL);
-	if (!devs)
-		return -ENOMEM;
+	if (!devs) {
+		ret = -ENOMEM;
+		goto err_altsetting;
+	}
 
 	devs->regmap = fl2000_regmap_init(&interface->dev, usb_dev);
 	if (IS_ERR(devs->regmap)) {
+		ret = PTR_ERR(devs->regmap);
 		dev_err(&interface->dev, "Cannot initialize regmap (%pe)\n", devs->regmap);
-		return PTR_ERR(devs->regmap);
+		goto err_altsetting;
 	}
 
-	devs->adapter = fl2000_i2c_init(interface, devs->regmap);
-	if (IS_ERR(devs->adapter)) {
-		dev_err(&interface->dev, "Cannot initialize I2C adapter (%pe)\n", devs->adapter);
-		return PTR_ERR(devs->adapter);
-	}
-
-	/* The IT66121 is looked for with the I2C engine, ready as for reading the EDID */
+	/*
+	 * Set the chip up before the I2C adapter exists, so that nothing uses the engine while it
+	 * is reset. The IT66121 is then looked for with it, ready as for reading the EDID.
+	 */
 	ret = fl2000_reset(devs->regmap);
 	if (!ret)
 		ret = fl2000_usb_magic(devs->regmap);
 	if (ret) {
 		dev_err(&interface->dev, "Cannot set the FL2000 up (%d)\n", ret);
-		return ret;
+		goto err_altsetting;
+	}
+
+	devs->adapter = fl2000_i2c_init(interface, devs->regmap);
+	if (IS_ERR(devs->adapter)) {
+		ret = PTR_ERR(devs->adapter);
+		dev_err(&interface->dev, "Cannot initialize I2C adapter (%pe)\n", devs->adapter);
+		goto err_altsetting;
 	}
 
 	devs->bridge = it66121_create(devs->adapter);
-	if (IS_ERR(devs->bridge))
-		return PTR_ERR(devs->bridge);
+	if (IS_ERR(devs->bridge)) {
+		ret = PTR_ERR(devs->bridge);
+		goto err_altsetting;
+	}
 
 	ret = fl2000_claim_interfaces(usb_dev, devs);
 	if (ret)
@@ -140,6 +153,9 @@ err_release_interfaces:
 	fl2000_release_interfaces(usb_dev, interface);
 err_destroy_bridge:
 	it66121_destroy(devs->bridge);
+err_altsetting:
+	/* The USB core does not undo it when the probe fails */
+	usb_set_interface(usb_dev, FL2000_USBIF_AVCONTROL, 0);
 
 	return ret;
 }

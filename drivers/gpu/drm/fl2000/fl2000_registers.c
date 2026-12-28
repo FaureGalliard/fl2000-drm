@@ -24,6 +24,13 @@ static bool fl2000_reg_volatile(struct device *dev, unsigned int reg)
 	return FL2000_REG_VOLATILE(reg);
 }
 
+/* The USB control block and the VGA control block are all the driver touches */
+static bool fl2000_reg_valid(struct device *dev, unsigned int reg)
+{
+	return reg == FL2000_USB_LPM_REG || reg == FL2000_USB_CTRL_REG ||
+	       (reg >= FL2000_VGA_STATUS_REG && reg <= FL2000_VGA_CTRL_REG_3);
+}
+
 /* Protected by internal regmap mutex */
 static int fl2000_reg_read(void *context, unsigned int reg, unsigned int *val)
 {
@@ -60,15 +67,14 @@ static const struct regmap_config fl2000_regmap_config = {
 	.val_bits = 32,
 	.reg_bits = 16,
 	.reg_stride = 4,
-	.max_register = 0xFFFF,
+	.max_register = FL2000_VGA_CTRL_REG_3,
 
 	.cache_type = REGCACHE_MAPLE,
 
+	.readable_reg = fl2000_reg_valid,
+	.writeable_reg = fl2000_reg_valid,
 	.precious_reg = fl2000_reg_precious,
 	.volatile_reg = fl2000_reg_volatile,
-
-	.reg_format_endian = REGMAP_ENDIAN_BIG,
-	.val_format_endian = REGMAP_ENDIAN_BIG,
 
 	.reg_read = fl2000_reg_read,
 	.reg_write = fl2000_reg_write,
@@ -182,6 +188,9 @@ int fl2000_reset(struct regmap *regmap)
 		return ret;
 
 	msleep(FL2000_HW_RST_MDELAY);
+
+	/* The reset cleared some of the cached registers behind the cache's back */
+	regcache_drop_region(regmap, 0, fl2000_regmap_config.max_register);
 
 	return 0;
 }
