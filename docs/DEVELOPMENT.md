@@ -342,6 +342,8 @@ What it undid, and why that was there, as it may come back as a question:
 - **10-bit formats.** See the bug history: without them Mutter 51 goes down a copy path
   that leaks (issue #5101) and the desktop stalled after ~30 min. They are not native,
   so they do not belong by his rule. **To be measured**: docs/pending/pruebas-v2.md.
+  Settled on 28 Dec 2026: Mutter 51.2 fixes the leak, GTT stayed at 75-85 MB with the
+  upstream driver, and the out-of-tree patch that gave the formats back was removed.
 - **Automatic RGB565.** The stream used to choose it when RGB888 did not fit. Now the
   framebuffer says, and with XRGB8888 such a mode fails in the plane check.
 
