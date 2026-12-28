@@ -7,6 +7,16 @@ Resume `Documentation/process/submitting-patches.rst`,
 `Documentation/gpu/introduction.rst` aplicados a este driver. Leer esos
 documentos antes del primer envío vale la pena; esto es el atajo.
 
+## Enviado: v4 (28 de diciembre de 2026, 16:46 UTC)
+
+`[PATCH v4 0/4]`, a los mismos destinatarios, sobre drm-misc-next `5eb3613c6c87`
+(7.4-rc2). Enlace:
+<https://patch.msgid.link/20261228-fl2000-upstream-v4-0-57ea7be1f93f@gmail.com>.
+Es la rama `fix/sashiko-v3`; b4 la guarda en `sent/...-v4` y `fl2000-upstream` ya está
+en la revisión 5. Para la v5: `git reset --hard HEAD~4` en `fl2000-upstream` (queda el
+commit de seguimiento), `git rebase --onto <base nueva> <base vieja>`, cherry-pick de los 4
+parches generados con `BRANCH=fl2000-v5`, y el changelog con `b4 prep --edit-cover`.
+
 ## Enviado: v3 (7 de diciembre de 2026, 03:28 UTC)
 
 `[PATCH v3 0/4]`, con una carta corta y una sola pregunta (el IT66121 propio). Sashiko
