@@ -1,6 +1,6 @@
 --- a/fl2000.h
 +++ b/fl2000.h
-@@ -41,24 +41,6 @@
+@@ -27,24 +27,6 @@
  	FL2000_USBIF_NUM,
  };
  
@@ -25,7 +25,7 @@
  struct fl2000_timings {
  	u32 hactive;
  	u32 htotal;
-@@ -80,49 +62,6 @@
+@@ -66,51 +48,6 @@
  /* Polling interval and timeout in us for I2C read/write operations */
  #define I2C_RDWR_INTERVAL 200
  #define I2C_RDWR_TIMEOUT  (256 * 1000)
@@ -40,6 +40,8 @@
 -			   unsigned int height, u32 bytes_pix);
 -struct drm_rect;
 -struct iosys_map;
+-void fl2000_stream_begin_update(struct fl2000_stream *stream);
+-void fl2000_stream_end_update(struct fl2000_stream *stream);
 -void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
 -			    bool imported, unsigned int pitch,
 -			    const struct drm_rect *src, const struct drm_rect *clip);
@@ -75,7 +77,7 @@
  
  /* I2C adapter interface creation */
  struct i2c_adapter *fl2000_i2c_init(struct usb_interface *interface, struct regmap *regmap);
-@@ -147,13 +86,4 @@
+@@ -135,13 +72,4 @@
  int fl2000_read_status(struct regmap *regmap, u32 *status);
  int fl2000_i2c_dword(struct regmap *regmap, bool read, u16 addr, u8 offset, u32 *data);
  

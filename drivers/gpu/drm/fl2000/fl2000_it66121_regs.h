@@ -11,6 +11,9 @@
 #ifndef FL2000_IT66121_REGS_H
 #define FL2000_IT66121_REGS_H
 
+#include <linux/bits.h>
+#include <linux/types.h>
+
 #define IT66121_BANK_SIZE 0x100
 
 /* 000 - 02F Common registers, same as 100 - 12F */
@@ -52,9 +55,6 @@
 #define IT66121_INT_CLEAR_1 0x0C
 #define IT66121_INT_CLEAR_2 0x0D
 #define IT66121_SYS_STATUS  0x0E
-static const struct reg_field IT66121_SYS_STATUS_irq_pending = REG_FIELD(IT66121_SYS_STATUS, 7, 7);
-static const struct reg_field IT66121_SYS_STATUS_hpd = REG_FIELD(IT66121_SYS_STATUS, 6, 6);
-static const struct reg_field IT66121_SYS_STATUS_clr_irq = REG_FIELD(IT66121_SYS_STATUS, 0, 0);
 
 #define IT66121_SYS_CONTROL   0x0F
 #define IT66121_SYS_RCLK_OFF  BIT(6)

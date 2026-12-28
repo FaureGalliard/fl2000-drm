@@ -51,6 +51,10 @@ static int fl2000_i2c_xfer(struct i2c_adapter *adapter, struct i2c_msg *msgs, in
 	else
 		return -EOPNOTSUPP;
 
+	/* The engine has a 7-bit address field: nothing else may be truncated into it */
+	if ((msgs[0].flags & I2C_M_TEN) || msgs[0].addr > 0x7f)
+		return -EINVAL;
+
 	addr = msgs[0].addr;
 	offset = msgs[0].buf[0] & I2C_XFER_ADDR_MASK;
 	idx = msgs[0].buf[0] - offset;
@@ -96,10 +100,15 @@ static int fl2000_i2c_xfer(struct i2c_adapter *adapter, struct i2c_msg *msgs, in
  * fl2000_ddc_read_block() - read one EDID block through the FL2000 I2C engine
  * @adapter: the FL2000 I2C adapter
  * @buf: destination, @len bytes
- * @block: EDID block number (0 or 1)
+ * @block: EDID block number
  * @len: bytes to read, at most EDID_LENGTH
  *
- * The signature matches what drm_edid_read_custom() expects, with the adapter as context.
+ * The callers wrap it for drm_edid_read_custom(), with the adapter as context.
+ *
+ * Blocks 2 and above are behind the E-DDC segment pointer at 0x30, which has to be written in
+ * the same transfer as the read: the engine only does single dword operations, so they read as
+ * zeros. The core then drops them as invalid and keeps blocks 0 and 1, instead of the whole EDID
+ * for a failed read.
  *
  * Return: 0 on success, a negative error code otherwise
  */
@@ -109,8 +118,13 @@ int fl2000_ddc_read_block(struct i2c_adapter *adapter, u8 *buf, unsigned int blo
 	unsigned int start = block * EDID_LENGTH;
 	int ret = 0;
 
-	if (block > 1 || len > EDID_LENGTH)
+	if (len > EDID_LENGTH)
 		return -EOPNOTSUPP;
+
+	if (block > 1) {
+		memset(buf, 0, len);
+		return 0;
+	}
 
 	/* One operation of the engine is a sequence of register accesses: keep others out */
 	i2c_lock_bus(adapter, I2C_LOCK_SEGMENT);

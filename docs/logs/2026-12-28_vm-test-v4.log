@@ -1,0 +1,141 @@
+# VM test suite: a fake FL2000 + IT66121 on raw_gadget and dummy_hcd. See docs/DEVELOPMENT.md.
+# Branch fix/sashiko-v3 (the code of v4, commit 27348a5). Kernel 7.4.0-rc1 with KASAN, lockdep, kmemleak and fault injection; fl2000.ko srcversion . No KASAN, lockdep or kmemleak report in the full console log.
+### kernel 7.4.0-rc1, module fl2000.ko (this tree), suite all
+### T01 plug: probe through one interface, device, connector, EDID
+PASS: DRM device appears (/dev/dri/card0)
+PASS: three interfaces bound
+PASS: HDMI connected
+PASS: EDID 256 bytes
+PASS: no kernel complaints: T01
+### T02 modes
+PASS: no kernel complaints: T02
+### T03 frames reach the device, correct and word-swapped
+PASS: frames arrive (239) for 1920x1080
+PASS: frame content 1920x1080 fb 1920x1080 at 0,0 xr24
+PASS: frames arrive (653) for 1366x768
+PASS: frame content 1366x768 fb 1366x768 at 0,0 xr24
+PASS: frames arrive (1345) for 1366x768
+PASS: frame content 1366x768 fb 1366x768 at 0,0 rg16
+PASS: no kernel complaints: T03
+### T04 framebuffer larger than the mode, with a source offset
+PASS: frames arrive (2351) for 800x600
+PASS: frame content 800x600 fb 1000x700 at 37,21 xr24
+PASS: frames arrive (3379) for 1024x768
+PASS: frame content 1024x768 fb 1200x800 at 3,5 rg16
+PASS: format change takes a mode set
+PASS: no kernel complaints: T04
+### T06 a huge mode with the primary plane off screen
+PASS: huge mode rejected
+PASS: no kernel complaints: T06
+### T08 page flips with vsync, the way a compositor does it
+PASS: no kernel complaints: T08
+### T09 atomic flips with events, and damage clips on a framebuffer larger than the mode
+PASS: atomic flips
+PASS: damage clip 100 80 300 200
+PASS: damage clip 20 10 60 40
+PASS: damage clip 830 600 1000 700
+PASS: damage clip 37 21 41 22
+PASS: damage clip 0 0 1000 700
+PASS: two damage clips on a stale framebuffer
+PASS: no kernel complaints: T09
+### T07 I2C adapter validation through i2c-dev
+PASS: bad I2C messages rejected, good one reads the ID
+PASS: no kernel complaints: T07
+### T10 monitor events
+PASS: interrupt reaches the endpoint
+PASS: HDMI gone
+PASS: no VGA either
+PASS: VGA found
+PASS: VGA gone
+PASS: HDMI back
+PASS: no kernel complaints: T10
+### T11 HDMI unplugged while being driven: no phantom VGA monitor
+PASS: HDMI gone while driven
+PASS: no phantom VGA
+PASS: real VGA seen once the CRTC is off
+PASS: no kernel complaints: T11
+### T20 unplug while streaming, with the file still open
+PASS: device gone after unplug
+PASS: no kernel complaints: T20
+### T21 replug
+PASS: device back after replug (/dev/dri/card0)
+PASS: frames arrive (389) for 1024x768
+PASS: frame content 1024x768 fb 1024x768 at 0,0 xr24
+PASS: no kernel complaints: T21
+### T22 rmmod with the adapter plugged in, then unplug (crashed: devres on the usb_device)
+PASS: rmmod
+PASS: no I2C adapter left behind
+PASS: no I2C client left behind
+PASS: unplug after rmmod survived
+PASS: no kernel complaints: T22
+### T23 module loaded with the adapter already there
+PASS: binds when loaded late
+PASS: no kernel complaints: T23
+### T24 sysfs unbind and bind of interface 0, twice
+PASS: unbound
+PASS: all interfaces let go
+PASS: bound again
+PASS: unbound
+PASS: all interfaces let go
+PASS: bound again
+PASS: no kernel complaints: T24
+### T25 unbinding a claimed interface takes everything down, cleanly
+PASS: gone with interface 2
+PASS: all interfaces let go
+PASS: bound again
+PASS: no kernel complaints: T25
+### T26 rebind with the old device held open (was -EBUSY from drm_bridge_attach)
+PASS: unbound with the file open and streaming
+PASS: new device with the old one still open (/dev/dri/card1)
+PASS: no kernel complaints: T26
+### T27 USB reset while streaming: unbound and bound again, like an unplug and a replug
+PASS: USBDEVFS_RESET
+PASS: a DRM device again after the reset (/dev/dri/card1 -> /dev/dri/card0)
+PASS: three interfaces bound again
+PASS: frames arrive (1669) for 1024x768
+PASS: frame content 1024x768 fb 1024x768 at 0,0 xr24
+PASS: no kernel complaints: T27
+### T30 allocation failures in the mode set (fail-nth)
+PASS: fail-nth loop, the start
+PASS: fail-nth loop, the shadow
+PASS: fail-nth loop, the end of it
+PASS: no kernel complaints: T30
+### T31 still works after all that
+PASS: frames arrive (20768) for 1024x768
+PASS: frame content 1024x768 fb 1024x768 at 0,0 xr24
+PASS: no kernel complaints: T31
+### T40 no IT66121 on the bus: a clean failed probe
+PASS: does not bind without the chip
+PASS: says why
+PASS: no I2C adapter left behind
+PASS: no kernel complaints: T40
+### T41 the chip does not answer at first
+PASS: binds afte[  296.833104] fl2000 2-1:1.0: [drm] fb0: fl2000drmfb frame buffer device
+PASS: no kernel complaints: T41
+### T42 high speed: RGB565 at 640x480
+PASS: binds on high speed
+PASS: frames arrive (891) for 640x480
+PASS: frame content 640x480 fb 640x480 at 0,0 rg16
+PASS: the plane rejects what the link cannot carry
+PASS: no kernel complaints: T42
+### T60 unplug in the middle of the probe
+PASS: nothing left behind
+PASS: no interface left behind
+PASS: no kernel complaints: T60
+### T61 the same thing, with the chip not answering
+PASS: no kernel complaints: T61
+### T62 unbind and unplug during a storm of commits
+PASS: no kernel complaints: T62
+### T63 fbdev open and written during the unplug
+PASS: no kernel complaints: T63
+### T64 rmmod with the device open must refuse, then work
+PASS: rmmod refused with an open file
+PASS: rmmod
+PASS: no kernel complaints: T64
+### T65 no EDID: DVI, standard modes
+PASS: connected without EDID
+PASS: frames arrive (422) for 1024x768
+PASS: frame content 1024x768 fb 1024x768 at 0,0 xr24
+PASS: no kernel complaints: T65
+### T50 leaks
+### RESULT: 0 failures

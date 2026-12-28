@@ -1,6 +1,6 @@
 --- a/fl2000.h
 +++ b/fl2000.h
-@@ -100,30 +100,6 @@
+@@ -88,30 +88,6 @@
  int fl2000_stream_enable(struct fl2000_stream *stream);
  void fl2000_stream_disable(struct fl2000_stream *stream);
  
@@ -31,7 +31,7 @@
  /* I2C adapter interface creation */
  struct i2c_adapter *fl2000_i2c_init(struct usb_interface *interface, struct regmap *regmap);
  int fl2000_ddc_read_block(struct i2c_adapter *adapter, u8 *buf, unsigned int block, size_t len);
-@@ -147,13 +123,4 @@
+@@ -135,13 +111,4 @@
  int fl2000_read_status(struct regmap *regmap, u32 *status);
  int fl2000_i2c_dword(struct regmap *regmap, bool read, u16 addr, u8 offset, u32 *data);
  

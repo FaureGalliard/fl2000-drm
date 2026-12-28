@@ -4,12 +4,18 @@
  * (C) Copyright 2018-2019, Artem Mygaiev
  */
 
+#include <linux/cleanup.h>
 #include <linux/delay.h>
 #include <linux/hdmi.h>
+#include <linux/mutex.h>
 #include <linux/unaligned.h>
 
+#include <drm/drm_atomic.h>
 #include <drm/drm_atomic_state_helper.h>
+#include <drm/drm_bridge.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_edid.h>
+#include <drm/drm_print.h>
 
 #include "fl2000.h"
 #include "fl2000_it66121.h"
@@ -19,6 +25,10 @@
 #define DEVICE_ID      0x0612
 #define REVISION_MASK  0xF000
 #define REVISION_SHIFT 12
+
+/* TMDS clock range on a 24-bit input bus, as the ite-it66121 driver has it, kHz */
+#define IT66121_MIN_CLOCK 25000
+#define IT66121_MAX_CLOCK 148500
 
 /* How often, and how far apart, to look for the chip on the bus */
 #define IT66121_DETECT_TRIES	5
@@ -30,6 +40,13 @@ struct it66121_priv {
 	struct regmap *regmap;
 	struct drm_bridge bridge;
 
+	/*
+	 * Serialises the sequences of several registers (mode set, interrupt acknowledge, chip
+	 * set-up, DDC release) and ddc_held: they come from the commit worker, the connector probe
+	 * and the interrupt work, which share no DRM lock.
+	 */
+	struct mutex lock;
+
 	/* The chip was reset and its HDCP engine may be holding the DDC bus */
 	bool ddc_held;
 
@@ -37,6 +54,10 @@ struct it66121_priv {
 	struct regmap_field *hpd;
 	struct regmap_field *clr_irq;
 };
+
+static const struct reg_field it66121_irq_pending_field = REG_FIELD(IT66121_SYS_STATUS, 7, 7);
+static const struct reg_field it66121_hpd_field = REG_FIELD(IT66121_SYS_STATUS, 6, 6);
+static const struct reg_field it66121_clr_irq_field = REG_FIELD(IT66121_SYS_STATUS, 0, 0);
 
 static const struct regmap_range_cfg it66121_regmap_banks[] = {
 	/*
@@ -60,7 +81,42 @@ static bool it66121_reg_volatile(struct device *dev, unsigned int reg)
 	return IT66121_REG_VOLATILE(reg);
 }
 
+/*
+ * The banked window starts at 0x30, so 0x100-0x12F would land on bank 0 at addresses that do not
+ * fit in 8 bits: the common registers 0x00-0x2F are only reached at their own addresses.
+ */
+static bool it66121_reg_valid(struct device *dev, unsigned int reg)
+{
+	return reg < IT66121_BANK_SIZE || reg >= IT66121_BANK_SIZE + IT66121_BANK_START;
+}
+
+/*
+ * The transfers of regmap's I2C bus, which the adapter's quirks let through. Not that bus itself:
+ * it would put resources on the client, which no driver binds.
+ */
+static int it66121_reg_read(void *context, unsigned int reg, unsigned int *val)
+{
+	struct it66121_priv *priv = context;
+	int ret;
+
+	ret = i2c_smbus_read_byte_data(priv->client, reg);
+	if (ret < 0)
+		return ret;
+
+	*val = ret;
+
+	return 0;
+}
+
+static int it66121_reg_write(void *context, unsigned int reg, unsigned int val)
+{
+	struct it66121_priv *priv = context;
+
+	return i2c_smbus_write_byte_data(priv->client, reg, val);
+}
+
 static const struct regmap_config it66121_regmap_config = {
+	.name = "it66121",
 	.val_bits = 8, /* 8-bit register size */
 	.reg_bits = 8, /* 8-bit register address space */
 	.reg_stride = 1,
@@ -68,16 +124,15 @@ static const struct regmap_config it66121_regmap_config = {
 
 	.cache_type = REGCACHE_MAPLE,
 
+	.readable_reg = it66121_reg_valid,
+	.writeable_reg = it66121_reg_valid,
 	.volatile_reg = it66121_reg_volatile,
 
 	.ranges = it66121_regmap_banks,
 	.num_ranges = ARRAY_SIZE(it66121_regmap_banks),
 
-	.reg_format_endian = REGMAP_ENDIAN_BIG,
-	.val_format_endian = REGMAP_ENDIAN_BIG,
-
-	.use_single_read = true,
-	.use_single_write = true,
+	.reg_read = it66121_reg_read,
+	.reg_write = it66121_reg_write,
 };
 
 /*
@@ -151,12 +206,13 @@ static int it66121_configure_afe(struct it66121_priv *priv, int clock_khz)
 			return ret;
 	}
 
-	/* Fire AFE */
-	ret = regmap_write(priv->regmap, IT66121_AFE_DRV_CONTROL, 0);
-	if (ret)
-		return ret;
-
 	return 0;
+}
+
+/* After the software resets are released, as the ITE reference driver does */
+static int it66121_fire_afe(struct it66121_priv *priv)
+{
+	return regmap_write(priv->regmap, IT66121_AFE_DRV_CONTROL, 0);
 }
 
 /* DDC status bits: done (7), active (6), noack/wait bus/arbitration lose (5:3) */
@@ -251,6 +307,46 @@ int it66121_hpd_connected(struct drm_bridge *bridge)
 	return !!val;
 }
 
+static int it66121_ack_interrupts_locked(struct it66121_priv *priv)
+{
+	unsigned int val;
+	int ret;
+
+	ret = regmap_field_read(priv->irq_pending, &val);
+	if (ret || !val)
+		return ret;
+
+	ret = regmap_read(priv->regmap, IT66121_INT_STATUS_1, &val);
+	if (ret)
+		return ret;
+
+	/* The only two sources with the same bit in both registers, and the only ones handled */
+	val &= IT66121_INT_STATUS_1_HPD | IT66121_INT_STATUS_1_RX_SENSE;
+	if (val) {
+		ret = regmap_write(priv->regmap, IT66121_INT_CLEAR_1, val);
+		if (ret)
+			return ret;
+	}
+
+	/* Forced: when the bit happens to read as set, a plain update would not write it */
+	ret = regmap_field_force_write(priv->clr_irq, 1);
+	if (ret)
+		return ret;
+
+	/*
+	 * Then back to 0, as the ITE reference driver does. A byte write on this bus writes the
+	 * whole dword back, and 0x0C (clear), 0x0E (clr_irq) and 0x0F (bank select) share one:
+	 * left set, every bank switch would clear interrupts again, and maybe new ones.
+	 */
+	if (val) {
+		ret = regmap_write(priv->regmap, IT66121_INT_CLEAR_1, 0);
+		if (ret)
+			return ret;
+	}
+
+	return regmap_field_force_write(priv->clr_irq, 0);
+}
+
 /**
  * it66121_ack_interrupts() - acknowledge what is pending in the IT66121
  * @bridge: the IT66121 bridge
@@ -265,27 +361,10 @@ int it66121_hpd_connected(struct drm_bridge *bridge)
 int it66121_ack_interrupts(struct drm_bridge *bridge)
 {
 	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
-	unsigned int val;
-	int ret;
 
-	ret = regmap_field_read(priv->irq_pending, &val);
-	if (ret || !val)
-		return ret;
+	guard(mutex)(&priv->lock);
 
-	ret = regmap_read(priv->regmap, IT66121_INT_STATUS_1, &val);
-	if (ret)
-		return ret;
-
-	/* The only two sources with the same bit in both registers, and the only ones unmasked */
-	val &= IT66121_INT_STATUS_1_HPD | IT66121_INT_STATUS_1_RX_SENSE;
-	if (val) {
-		ret = regmap_write(priv->regmap, IT66121_INT_CLEAR_1, val);
-		if (ret)
-			return ret;
-	}
-
-	/* Forced: when the bit happens to read as set, a plain update would not write it */
-	return regmap_field_force_write(priv->clr_irq, 1);
+	return it66121_ack_interrupts_locked(priv);
 }
 
 /*
@@ -325,98 +404,207 @@ static enum drm_connector_status it66121_bridge_detect(struct drm_bridge *bridge
 	return connector_status_disconnected;
 }
 
+/**
+ * it66121_free_ddc() - make the IT66121 let go of the DDC bus
+ * @bridge: the IT66121 bridge
+ *
+ * For an EDID read on the shared bus by another output. A no-op once it has been done since the
+ * last reset of the chip.
+ */
+void it66121_free_ddc(struct drm_bridge *bridge)
+{
+	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
+	int idx;
+
+	if (!drm_bridge_enter(bridge, &idx))
+		return;
+
+	scoped_guard(mutex, &priv->lock) {
+		if (priv->ddc_held && !it66121_release_ddc(priv))
+			priv->ddc_held = false;
+	}
+
+	drm_bridge_exit(idx);
+}
+
 static const struct drm_edid *it66121_bridge_edid_read(struct drm_bridge *bridge,
 						       struct drm_connector *connector)
 {
 	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
 	const struct drm_edid *drm_edid;
-	int idx, ret;
+	int idx, ret = 0;
 
 	if (!drm_bridge_enter(bridge, &idx))
 		return NULL;
+
+	mutex_lock(&priv->lock);
 
 	if (priv->ddc_held) {
 		/* Not fatal: the read tells whether the bus is free */
 		ret = it66121_release_ddc(priv);
 		if (ret)
 			dev_dbg(&priv->client->dev, "Cannot release the DDC bus (%d)\n", ret);
-		priv->ddc_held = false;
 	}
 
 	drm_edid = drm_edid_read_custom(connector, it66121_get_edid_block, priv);
 	if (!drm_edid)
 		dev_warn(&priv->client->dev, "EDID read failed, using fallback modes\n");
 
+	/* Try again at the next probe if neither the release nor the read worked */
+	if (!ret || drm_edid)
+		priv->ddc_held = false;
+
+	mutex_unlock(&priv->lock);
+
 	drm_bridge_exit(idx);
 
 	return drm_edid;
+}
+
+struct it66121_bits {
+	u16 reg;
+	u8 mask;
+	u8 val;
+};
+
+/* Between the two resets of it66121_init_chip(), from the IT66121 manual and the vendor driver */
+static const struct it66121_bits it66121_init_seq[] = {
+	/* Power up GRCLK & power down IACLK, TxCLK, CRCLK */
+	{ IT66121_SYS_CONTROL, GENMASK(6, 3), GENMASK(5, 3) },
+	/* Continue according to IT66121 manual */
+	{ IT66121_INT_CONTROL, BIT(0), 0 },
+	{ IT66121_AFE_DRV_CONTROL, BIT(5), 0 },
+	{ IT66121_AFE_XP_CONTROL, BIT(2) | BIT(6), 0 },
+	{ IT66121_AFE_IP_CONTROL_1, BIT(6), 0 },
+	{ IT66121_AFE_DRV_CONTROL, BIT(4), 0 },
+	{ IT66121_AFE_XP_CONTROL, BIT(3), BIT(3) },
+	{ IT66121_AFE_IP_CONTROL_1, BIT(2), BIT(2) },
+	/* Extra AFE steps from the vendor driver. The register is XP_TEST, values undisclosed */
+	{ IT66121_AFE_XP_TEST, 0xFF, 0x70 },
+	/* Lower 5 bits are undisclosed in manual */
+	{ IT66121_AFE_DRV_HS, 0xFF, 0x1F },
+	/*
+	 * DRV_ISW[5:3] value '011' is a default output current level swing, with change to '111' we
+	 * set output current level swing to maximum.
+	 */
+	{ IT66121_AFE_IP_CONTROL_2, 0xFF, 0x38 },
+	/* Power up IACLK, TxCLK */
+	{ IT66121_SYS_CONTROL, GENMASK(5, 4), 0 },
+};
+
+static int it66121_reset_hdmitx(struct it66121_priv *priv)
+{
+	int ret;
+
+	/* Reset according to IT66121 manual */
+	ret = regmap_write_bits(priv->regmap, IT66121_SW_RST, IT66121_SW_REF_RST_HDMITX,
+				IT66121_SW_REF_RST_HDMITX);
+	if (ret)
+		return ret;
+
+	msleep(50);
+
+	return 0;
 }
 
 /*
  * Bring the transmitter out of reset into a known state, as the IT66121 manual and the vendor
  * driver do: at attach, and again after system sleep, which may have cut the power.
  */
-static void it66121_init_chip(struct it66121_priv *priv)
+static int it66121_init_chip(struct it66121_priv *priv)
 {
-	/* Reset according to IT66121 manual */
-	regmap_write_bits(priv->regmap, IT66121_SW_RST, IT66121_SW_REF_RST_HDMITX,
-			  IT66121_SW_REF_RST_HDMITX);
-	msleep(50);
+	int ret;
 
-	/* Power up GRCLK & power down IACLK, TxCLK, CRCLK */
-	regmap_write_bits(priv->regmap, IT66121_SYS_CONTROL, (0xf << 3), (7 << 3));
+	ret = it66121_reset_hdmitx(priv);
+	if (ret)
+		return ret;
 
-	/* Continue according to IT66121 manual */
-	regmap_write_bits(priv->regmap, IT66121_INT_CONTROL, (1 << 0), (0 << 0));
-	regmap_write_bits(priv->regmap, IT66121_AFE_DRV_CONTROL, (1 << 5), (0 << 5));
-	regmap_write_bits(priv->regmap, IT66121_AFE_XP_CONTROL, (1 << 2) | (1 << 6),
-			  (0 << 2) | (0 << 6));
-	regmap_write_bits(priv->regmap, IT66121_AFE_IP_CONTROL_1, (1 << 6), (0 << 6));
-	regmap_write_bits(priv->regmap, IT66121_AFE_DRV_CONTROL, (1 << 4), (0 << 4));
-	regmap_write_bits(priv->regmap, IT66121_AFE_XP_CONTROL, (1 << 3), (1 << 3));
-	regmap_write_bits(priv->regmap, IT66121_AFE_IP_CONTROL_1, (1 << 2), (1 << 2));
+	for (int i = 0; i < ARRAY_SIZE(it66121_init_seq); i++) {
+		const struct it66121_bits *bits = &it66121_init_seq[i];
 
-	/* Extra AFE steps from the vendor driver */
-	/* Whole register is defined as XP_TEST, values are undisclosed */
-	regmap_write_bits(priv->regmap, IT66121_AFE_XP_TEST, 0xFF, 0x70);
-	/* Lower 5 bits are undisclosed in manual */
-	regmap_write_bits(priv->regmap, IT66121_AFE_DRV_HS, 0xFF, 0x1F);
-	/*
-	 * DRV_ISW[5:3] value '011' is a default output current level swing, with change to '111' we
-	 * set output current level swing to maximum.
-	 */
-	regmap_write_bits(priv->regmap, IT66121_AFE_IP_CONTROL_2, 0xFF, 0x38);
+		ret = regmap_write_bits(priv->regmap, bits->reg, bits->mask, bits->val);
+		if (ret)
+			return ret;
+	}
 
-	/* Power up IACLK, TxCLK */
-	regmap_write_bits(priv->regmap, IT66121_SYS_CONTROL, (3 << 4), (0 << 4));
-
-	/* Reset according to IT66121 manual */
-	regmap_write_bits(priv->regmap, IT66121_SW_RST, IT66121_SW_REF_RST_HDMITX,
-			  IT66121_SW_REF_RST_HDMITX);
-	msleep(50);
+	ret = it66121_reset_hdmitx(priv);
+	if (ret)
+		return ret;
 
 	/* We do not support HDCP so its ok to statically set host controls */
-	regmap_write(priv->regmap, IT66121_DDC_CONTROL,
-		     IT66121_DDC_MASTER_DDC | IT66121_DDC_MASTER_HOST);
+	ret = regmap_write(priv->regmap, IT66121_DDC_CONTROL,
+			   IT66121_DDC_MASTER_DDC | IT66121_DDC_MASTER_HOST);
+	if (ret)
+		return ret;
 
 	priv->ddc_held = true;
+
+	return 0;
+}
+
+/* Clear what is pending in the first two interrupt registers: then back to 0, see above */
+static int it66121_clear_interrupts(struct it66121_priv *priv, u8 val)
+{
+	int ret;
+
+	ret = regmap_write(priv->regmap, IT66121_INT_CLEAR_1, val);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(priv->regmap, IT66121_INT_CLEAR_2, val);
+	if (ret)
+		return ret;
+
+	return regmap_field_force_write(priv->clr_irq, !!val);
 }
 
 /*
- * Unmask the hot plug interrupt, the one that means something here. DDC errors have nobody to read
- * them: the DDC engine is not used.
+ * Unmask the hot plug interrupt, the one that means something here, and mask everything else:
+ * it66121_ack_interrupts() only clears that and the RX sense, and an interrupt left pending would
+ * keep the line asserted. The chip has no reset line on this board, so nothing else may be assumed
+ * of the masks. Then clear whatever is already pending.
  */
-static void it66121_start_interrupts(struct it66121_priv *priv)
+static int it66121_start_interrupts(struct it66121_priv *priv)
 {
-	regmap_write_bits(priv->regmap, IT66121_INT_MASK_1, IT66121_MASK_DDC | IT66121_MASK_HPD,
-			  IT66121_MASK_DDC);
-	it66121_ack_interrupts(&priv->bridge);
+	int ret;
+
+	ret = regmap_write(priv->regmap, IT66121_INT_MASK_1, 0xFF & ~IT66121_MASK_HPD);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(priv->regmap, IT66121_INT_MASK_2, 0xFF);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(priv->regmap, IT66121_INT_MASK_3, 0xFF);
+	if (ret)
+		return ret;
+
+	ret = it66121_clear_interrupts(priv, 0xFF);
+	if (ret)
+		return ret;
+
+	return it66121_clear_interrupts(priv, 0);
+}
+
+static int it66121_setup(struct it66121_priv *priv)
+{
+	int ret;
+
+	guard(mutex)(&priv->lock);
+
+	ret = it66121_init_chip(priv);
+	if (ret)
+		return ret;
+
+	return it66121_start_interrupts(priv);
 }
 
 static int it66121_bridge_attach(struct drm_bridge *bridge, struct drm_encoder *encoder,
 				 enum drm_bridge_attach_flags flags)
 {
 	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
+	int ret;
 
 	/* The connector is the display driver's (drm_bridge_connector_init()) */
 	if (!(flags & DRM_BRIDGE_ATTACH_NO_CONNECTOR)) {
@@ -429,9 +617,11 @@ static int it66121_bridge_attach(struct drm_bridge *bridge, struct drm_encoder *
 		return -ENODEV;
 	}
 
-	it66121_init_chip(priv);
-
-	it66121_start_interrupts(priv);
+	ret = it66121_setup(priv);
+	if (ret) {
+		drm_err(bridge->dev, "Cannot set the IT66121 up (%d)\n", ret);
+		return ret;
+	}
 
 	drm_dbg(bridge->dev, "Bridge attached\n");
 
@@ -446,136 +636,133 @@ static int it66121_bridge_attach(struct drm_bridge *bridge, struct drm_encoder *
  * suspend to RAM: the chip may have lost every register. The register cache would then be wrong,
  * and the read-modify-write updates of the initialisation would skip writes the chip still needs:
  * drop it, so that values are read from the chip again. The mode is set again by the DRM core.
+ *
+ * Return: 0 on success, a negative error code otherwise
  */
-void it66121_resume(struct drm_bridge *bridge)
+int it66121_resume(struct drm_bridge *bridge)
 {
 	struct it66121_priv *priv = container_of(bridge, struct it66121_priv, bridge);
 
 	regcache_drop_region(priv->regmap, 0, it66121_regmap_config.max_register);
-	it66121_init_chip(priv);
-	it66121_start_interrupts(priv);
+
+	return it66121_setup(priv);
 }
 
-/*
- * Program the transmitter for @mode, as the monitor behind @connector wants it (HDMI, or DVI when
- * its EDID says so or there is none). The FL2000 already clocks the input at this point.
- */
-static void it66121_set_mode(struct it66121_priv *priv, struct drm_connector *connector,
-			     const struct drm_display_mode *mode)
+static int it66121_write_avi_infoframe(struct it66121_priv *priv, const u8 *buf)
 {
-	struct drm_bridge *bridge = &priv->bridge;
-	bool dvi = !connector->display_info.is_hdmi;
-	struct hdmi_avi_infoframe frame;
-	ssize_t frame_size;
-	u8 buf[HDMI_INFOFRAME_SIZE(AVI)];
-	int ret;
-	const u16 aviinfo_reg[HDMI_AVI_INFOFRAME_SIZE] = {
+	static const u16 aviinfo_reg[HDMI_AVI_INFOFRAME_SIZE] = {
 		IT66121_HDMI_AVIINFO_DB1,  IT66121_HDMI_AVIINFO_DB2,  IT66121_HDMI_AVIINFO_DB3,
 		IT66121_HDMI_AVIINFO_DB4,  IT66121_HDMI_AVIINFO_DB5,  IT66121_HDMI_AVIINFO_DB6,
 		IT66121_HDMI_AVIINFO_DB7,  IT66121_HDMI_AVIINFO_DB8,  IT66121_HDMI_AVIINFO_DB9,
 		IT66121_HDMI_AVIINFO_DB10, IT66121_HDMI_AVIINFO_DB11, IT66121_HDMI_AVIINFO_DB12,
 		IT66121_HDMI_AVIINFO_DB13
 	};
+	int ret;
 
-	drm_dbg(bridge->dev, "Setting %s mode " DRM_MODE_FMT "\n", dvi ? "DVI" : "HDMI",
-		DRM_MODE_ARG(mode));
-
-	ret = drm_hdmi_avi_infoframe_from_display_mode(&frame, connector, mode);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot create AVI infoframe (%d)\n", ret);
-		return;
+	for (int i = 0; i < HDMI_AVI_INFOFRAME_SIZE; i++) {
+		ret = regmap_write(priv->regmap, aviinfo_reg[i],
+				   buf[i + HDMI_INFOFRAME_HEADER_SIZE]);
+		if (ret)
+			return ret;
 	}
 
-	frame_size = hdmi_avi_infoframe_pack(&frame, buf, sizeof(buf));
-	if (frame_size < 0) {
-		drm_err(bridge->dev, "Cannot pack AVI infoframe (%zd)\n", frame_size);
-		return;
+	ret = regmap_write(priv->regmap, IT66121_HDMI_AVIINFO_CSUM, buf[3]);
+	if (ret)
+		return ret;
+
+	return regmap_write(priv->regmap, IT66121_HDMI_AVI_INFO_PKT,
+			    IT66121_HDMI_AVI_INFO_PKT_ON | IT66121_HDMI_AVI_INFO_RPT);
+}
+
+/*
+ * Program the transmitter for @mode, as the monitor behind @connector wants it (HDMI, or DVI when
+ * its EDID says so or there is none). The FL2000 already clocks the input at this point.
+ */
+static int it66121_set_mode(struct it66121_priv *priv, struct drm_connector *connector,
+			    const struct drm_display_mode *mode)
+{
+	struct drm_bridge *bridge = &priv->bridge;
+	bool hdmi = connector->display_info.is_hdmi;
+	u8 buf[HDMI_INFOFRAME_SIZE(AVI)];
+	bool avi = false;
+	int ret;
+
+	drm_dbg(bridge->dev, "Setting %s mode " DRM_MODE_FMT "\n", hdmi ? "HDMI" : "DVI",
+		DRM_MODE_ARG(mode));
+
+	if (hdmi) {
+		struct hdmi_avi_infoframe frame;
+		ssize_t frame_size;
+
+		/* Not every mode has one (an aspect ratio wider than 16:9): HDMI works without */
+		ret = drm_hdmi_avi_infoframe_from_display_mode(&frame, connector, mode);
+		if (!ret) {
+			frame_size = hdmi_avi_infoframe_pack(&frame, buf, sizeof(buf));
+			avi = frame_size >= 0;
+		}
+		if (!avi)
+			drm_dbg(bridge->dev, "No AVI infoframe for this mode\n");
 	}
 
 	/* Set TX mode */
 	ret = regmap_write(priv->regmap, IT66121_HDMI_MODE,
-			   dvi ? IT66121_HDMI_MODE_DVI : IT66121_HDMI_MODE_HDMI);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot set TX mode (%d)\n", ret);
-		return;
-	}
+			   hdmi ? IT66121_HDMI_MODE_HDMI : IT66121_HDMI_MODE_DVI);
+	if (ret)
+		return ret;
 
-	/* Enable HDMI packets, repeat for every data frame as recommended */
+	/* HDMI packets, repeated for every data frame as recommended. A DVI sink takes none */
 	ret = regmap_write(priv->regmap, IT66121_HDMI_GEN_CTRL_PKT,
-			   IT66121_HDMI_GEN_CTRL_PKT_ON | IT66121_HDMI_GEN_CTRL_PKT_RPT);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot enable HDMI packets\n");
-		return;
-	}
+			   hdmi ? IT66121_HDMI_GEN_CTRL_PKT_ON | IT66121_HDMI_GEN_CTRL_PKT_RPT : 0);
+	if (ret)
+		return ret;
 
 	/* Mute AV */
 	ret = regmap_write(priv->regmap, IT66121_HDMI_AV_MUTE,
 			   IT66121_HDMI_AV_MUTE_ON | IT66121_HDMI_AV_MUTE_BLUE);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot mute AV\n");
-		return;
-	}
+	if (ret)
+		return ret;
 
-	/* Write new AVI infoframe packet */
-	for (int i = 0; i < HDMI_AVI_INFOFRAME_SIZE; i++) {
-		ret = regmap_write(priv->regmap, aviinfo_reg[i],
-				   buf[i + HDMI_INFOFRAME_HEADER_SIZE]);
-		if (ret) {
-			drm_err(bridge->dev, "Cannot write AVI infoframe byte %d (%d)\n", i, ret);
-			return;
-		}
-	}
-	ret = regmap_write(priv->regmap, IT66121_HDMI_AVIINFO_CSUM, buf[3]);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot write AVI infoframe checksum (%d)\n", ret);
-		return;
-	}
-
-	/* Enable AVI infoframe */
-	ret = regmap_write(priv->regmap, IT66121_HDMI_AVI_INFO_PKT,
-			   IT66121_HDMI_AVI_INFO_PKT_ON | IT66121_HDMI_AVI_INFO_RPT);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot enable AVI infoframe (%d)\n", ret);
-		return;
-	}
+	if (avi)
+		ret = it66121_write_avi_infoframe(priv, buf);
+	else
+		ret = regmap_write(priv->regmap, IT66121_HDMI_AVI_INFO_PKT, 0);
+	if (ret)
+		return ret;
 
 	/* Set reset flags */
 	ret = regmap_write_bits(priv->regmap, IT66121_SW_RST,
 				IT66121_SW_REF_RST_HDMITX | IT66121_SW_HDMI_VID_RST,
 				IT66121_SW_REF_RST_HDMITX | IT66121_SW_HDMI_VID_RST);
 	if (ret)
-		return;
+		return ret;
 
 	/* Disable TXCLK prior to configuration */
 	ret = regmap_write_bits(priv->regmap, IT66121_SYS_CONTROL, IT66121_SYS_TXCLK_OFF,
 				IT66121_SYS_TXCLK_OFF);
 	if (ret)
-		return;
+		return ret;
 
 	/* Configure connection, conversions, etc. */
 	ret = it66121_configure_input(priv);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot configure input bus (%d)\n", ret);
-		return;
-	}
+	if (ret)
+		return ret;
 
-	/* Configure AFE */
 	ret = it66121_configure_afe(priv, mode->clock);
-	if (ret) {
-		drm_err(bridge->dev, "Cannot configure AFE (%d)\n", ret);
-		return;
-	}
+	if (ret)
+		return ret;
 
 	/* Clear reset flags */
 	ret = regmap_write_bits(priv->regmap, IT66121_SW_RST,
 				IT66121_SW_REF_RST_HDMITX | IT66121_SW_HDMI_VID_RST, 0);
 	if (ret)
-		return;
+		return ret;
+
+	ret = it66121_fire_afe(priv);
+	if (ret)
+		return ret;
 
 	/* Enable TXCLK */
-	ret = regmap_write_bits(priv->regmap, IT66121_SYS_CONTROL, IT66121_SYS_TXCLK_OFF, 0);
-	if (ret)
-		return;
+	return regmap_write_bits(priv->regmap, IT66121_SYS_CONTROL, IT66121_SYS_TXCLK_OFF, 0);
 }
 
 /*
@@ -589,7 +776,7 @@ static void it66121_bridge_atomic_enable(struct drm_bridge *bridge,
 	const struct drm_connector_state *conn_state;
 	const struct drm_crtc_state *crtc_state;
 	struct drm_connector *connector;
-	int idx;
+	int idx, ret;
 
 	connector = drm_atomic_get_new_connector_for_encoder(state, bridge->encoder);
 	if (WARN_ON(!connector))
@@ -606,12 +793,31 @@ static void it66121_bridge_atomic_enable(struct drm_bridge *bridge,
 	if (!drm_bridge_enter(bridge, &idx))
 		return;
 
-	it66121_set_mode(priv, connector, &crtc_state->mode);
+	scoped_guard(mutex, &priv->lock) {
+		ret = it66121_set_mode(priv, connector, &crtc_state->adjusted_mode);
 
-	/* Unmute AV */
-	regmap_write(priv->regmap, IT66121_HDMI_AV_MUTE, 0);
+		/* Unmute AV */
+		if (!ret)
+			ret = regmap_write(priv->regmap, IT66121_HDMI_AV_MUTE, 0);
+	}
+
+	if (ret)
+		drm_err(bridge->dev, "Cannot set the mode (%d)\n", ret);
 
 	drm_bridge_exit(idx);
+}
+
+static enum drm_mode_status it66121_bridge_mode_valid(struct drm_bridge *bridge,
+						      const struct drm_display_info *info,
+						      const struct drm_display_mode *mode)
+{
+	if (mode->clock < IT66121_MIN_CLOCK)
+		return MODE_CLOCK_LOW;
+
+	if (mode->clock > IT66121_MAX_CLOCK)
+		return MODE_CLOCK_HIGH;
+
+	return MODE_OK;
 }
 
 static void it66121_bridge_atomic_disable(struct drm_bridge *bridge,
@@ -624,8 +830,9 @@ static void it66121_bridge_atomic_disable(struct drm_bridge *bridge,
 		return;
 
 	/* Mute AV */
-	regmap_write_bits(priv->regmap, IT66121_HDMI_AV_MUTE, IT66121_HDMI_AV_MUTE_ON,
-			  IT66121_HDMI_AV_MUTE_ON);
+	scoped_guard(mutex, &priv->lock)
+		regmap_write_bits(priv->regmap, IT66121_HDMI_AV_MUTE, IT66121_HDMI_AV_MUTE_ON,
+				  IT66121_HDMI_AV_MUTE_ON);
 
 	drm_bridge_exit(idx);
 }
@@ -637,21 +844,20 @@ static const struct drm_bridge_funcs it66121_bridge_funcs = {
 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
 	.atomic_enable = it66121_bridge_atomic_enable,
 	.atomic_disable = it66121_bridge_atomic_disable,
+	.mode_valid = it66121_bridge_mode_valid,
 	.detect = it66121_bridge_detect,
 	.edid_read = it66121_bridge_edid_read,
 };
 
-static int it66121_regs_init(struct it66121_priv *priv, struct i2c_client *client)
+static int it66121_regs_init(struct it66121_priv *priv, struct device *dev)
 {
-	priv->regmap = devm_regmap_init_i2c(client, &it66121_regmap_config);
+	priv->regmap = devm_regmap_init(dev, NULL, priv, &it66121_regmap_config);
 	if (IS_ERR(priv->regmap))
 		return PTR_ERR(priv->regmap);
 
-	priv->irq_pending =
-		devm_regmap_field_alloc(&client->dev, priv->regmap, IT66121_SYS_STATUS_irq_pending);
-	priv->hpd = devm_regmap_field_alloc(&client->dev, priv->regmap, IT66121_SYS_STATUS_hpd);
-	priv->clr_irq =
-		devm_regmap_field_alloc(&client->dev, priv->regmap, IT66121_SYS_STATUS_clr_irq);
+	priv->irq_pending = devm_regmap_field_alloc(dev, priv->regmap, it66121_irq_pending_field);
+	priv->hpd = devm_regmap_field_alloc(dev, priv->regmap, it66121_hpd_field);
+	priv->clr_irq = devm_regmap_field_alloc(dev, priv->regmap, it66121_clr_irq_field);
 	if (IS_ERR(priv->irq_pending) || IS_ERR(priv->hpd) || IS_ERR(priv->clr_irq))
 		return -ENOMEM;
 
@@ -740,8 +946,8 @@ void it66121_destroy(struct drm_bridge *bridge)
 	drm_bridge_unplug(bridge);
 
 	/*
-	 * Releases what is managed on the client, its regmap included, and drops the devm reference
-	 * to the bridge.
+	 * The regmap and the devm reference to the bridge go with the USB interface, once it is
+	 * unbound: nothing reaches the chip after drm_bridge_unplug().
 	 */
 	i2c_unregister_device(priv->client);
 }
@@ -754,6 +960,8 @@ void it66121_destroy(struct drm_bridge *bridge)
  */
 struct drm_bridge *it66121_create(struct i2c_adapter *adapter)
 {
+	/* The USB interface: the client has no driver to release what is managed on it */
+	struct device *dev = adapter->dev.parent;
 	int ret;
 	struct it66121_priv *priv;
 	struct i2c_client *client;
@@ -768,10 +976,9 @@ struct drm_bridge *it66121_create(struct i2c_adapter *adapter)
 	/*
 	 * DRM core takes references on the bridge, so it must be allocated with
 	 * devm_drm_bridge_alloc(). Freeing happens automatically when the last
-	 * reference is dropped after i2c_unregister_device().
+	 * reference is dropped after the interface is unbound.
 	 */
-	priv = devm_drm_bridge_alloc(&client->dev, struct it66121_priv, bridge,
-				     &it66121_bridge_funcs);
+	priv = devm_drm_bridge_alloc(dev, struct it66121_priv, bridge, &it66121_bridge_funcs);
 	if (IS_ERR(priv)) {
 		i2c_unregister_device(client);
 		return ERR_CAST(priv);
@@ -780,7 +987,9 @@ struct drm_bridge *it66121_create(struct i2c_adapter *adapter)
 	priv->client = client;
 	priv->adapter = adapter;
 
-	ret = it66121_regs_init(priv, priv->client);
+	ret = devm_mutex_init(dev, &priv->lock);
+	if (!ret)
+		ret = it66121_regs_init(priv, dev);
 	if (ret) {
 		dev_err(&client->dev, "Cannot initialize registers (%d)\n", ret);
 		i2c_unregister_device(client);

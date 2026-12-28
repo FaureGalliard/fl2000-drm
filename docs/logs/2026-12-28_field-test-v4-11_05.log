@@ -1,0 +1,41 @@
+# v4 (branch fix/sashiko-v3, commit 049d0be) on the adapter: kernel 7.3.11-arch1-2, Mutter 51.2, GNOME on Wayland.
+# Module fl2000-v4-upstream.ko: drivers/gpu/drm/fl2000/ exactly as in the series, WITHOUT compat/patches (no 10-bit formats), srcversion F6CC0D3A6137B800311300A.
+# Reported by the maintainer: VGA picture (LG 19EN43, no EDID on this monitor, as on 5 Nov), HDMI picture,
+# VGA + HDMI plugged together (same picture on both, VGA reported disconnected as designed), suspend (S3) with the picture back,
+# USB reset: driver unbound and bound again cleanly; GNOME needs a logout to show it again (known Mutter behaviour, same as v3).
+# GTT with Mutter 51.2 and no 10-bit formats: 77 MB after boot, 75 MB at 17 min, 85 MB after the USB reset, 79 MB after the suspend.
+# The 'usb1-port2: Cannot enable' lines are the USB 2 half of the port (dongle's hub/audio), after the cables were changed; not this driver.
+=== kernel log
+Dec 28 10:37:06.311064 archlinux kernel: kfence: initialized - using 2097152 bytes for 255 objects at 0x(____ptrval____)-0x(____ptrval____)
+Dec 28 10:37:15.886686 archlinux kernel: fl2000 2-2:1.0: Created FL2000 bridge I2C bus 6 at interface usb-0000:04:00.3-2
+Dec 28 10:37:15.903058 archlinux kernel: i2c i2c-6: Detecting IT66121 at address 0x4C on FL2000 bridge I2C bus
+Dec 28 10:37:15.950864 archlinux kernel: i2c i2c-6: IT66121 found, revision 1
+Dec 28 10:37:15.952624 archlinux kernel: fl2000 2-2:1.0: Creating the FL2000 DRM device
+Dec 28 10:37:16.635669 archlinux kernel: [drm] Initialized fl2000 0.0.1 for 2-2:1.0 on minor 0
+Dec 28 10:37:16.646597 archlinux kernel: fl2000 2-2:1.0: [drm] Cannot find any crtc or sizes
+Dec 28 10:37:16.647527 archlinux kernel: usbcore: registered new interface driver fl2000
+Dec 28 10:37:17.190784 archlinux kernel: fl2000 2-2:1.0: [drm] fb1: fl2000drmfb frame buffer device
+Dec 28 10:54:25.891465 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:54:26.779537 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:54:26.779669 archlinux kernel: usb usb1-port2: attempt power cycle
+Dec 28 10:54:27.731445 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:54:28.619466 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:54:28.619647 archlinux kernel: usb usb1-port2: unable to enumerate USB device
+Dec 28 10:56:57.641437 archlinux kernel: fl2000 2-2:1.0: Created FL2000 bridge I2C bus 6 at interface usb-0000:04:00.3-2
+Dec 28 10:56:57.642116 archlinux kernel: i2c i2c-6: Detecting IT66121 at address 0x4C on FL2000 bridge I2C bus
+Dec 28 10:56:57.683458 archlinux kernel: i2c i2c-6: IT66121 found, revision 1
+Dec 28 10:56:57.684240 archlinux kernel: fl2000 2-2:1.0: Creating the FL2000 DRM device
+Dec 28 10:56:58.731448 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:56:59.222418 archlinux kernel: [drm] Initialized fl2000 0.0.1 for 2-2:1.0 on minor 2
+Dec 28 10:56:59.619440 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:56:59.619613 archlinux kernel: usb usb1-port2: attempt power cycle
+Dec 28 10:56:59.921685 archlinux kernel: fl2000 2-2:1.0: [drm] fb1: fl2000drmfb frame buffer device
+Dec 28 10:57:00.571420 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:57:01.459761 archlinux kernel: usb usb1-port2: Cannot enable. Maybe the USB cable is bad?
+Dec 28 10:57:01.459891 archlinux kernel: usb usb1-port2: unable to enumerate USB device
+Dec 28 10:59:51.571546 archlinux kernel: usb usb1-port2: attempt power cycle
+Dec 28 10:59:52.891849 archlinux kernel: usb usb1-port2: unable to enumerate USB device
+Dec 28 11:00:27.950512 archlinux kernel: PM: suspend entry (deep)
+Dec 28 11:00:33.497147 archlinux kernel: ACPI: PM: Waking up from system sleep state S3
+Dec 28 11:00:33.525294 archlinux kernel: usb 2-2: reset SuperSpeed USB device number 3 using xhci_hcd
+Dec 28 11:00:33.561935 archlinux kernel: PM: suspend exit

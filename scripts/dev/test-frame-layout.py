@@ -37,9 +37,14 @@ PRELUDE = r'''
 #include <stdlib.h>
 #include <string.h>
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
+typedef uint32_t __le32;
+#define le32_to_cpu(v) (v)
+#define __force
+#define lockdep_assert_held(l) (void)(l)
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
+#define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
 #define clamp(v, lo, hi) ((v) < (lo) ? (lo) : ((v) > (hi) ? (hi) : (v)))
 #define round_down(x, y) ((x) & ~((__typeof__(x))(y) - 1))
 #define round_up(x, y) ((((x) - 1) | ((__typeof__(x))(y) - 1)) + 1)
@@ -50,6 +55,10 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
 struct drm_rect { int x1, y1, x2, y2; };
 static int drm_rect_width(const struct drm_rect *r) { return r->x2 - r->x1; }
 static int drm_rect_height(const struct drm_rect *r) { return r->y2 - r->y1; }
+static bool drm_rect_visible(const struct drm_rect *r)
+{
+	return drm_rect_width(r) > 0 && drm_rect_height(r) > 0;
+}
 static bool drm_rect_intersect(struct drm_rect *r, const struct drm_rect *c)
 {
 	r->x1 = max(r->x1, c->x1);
@@ -76,7 +85,8 @@ struct fl2000_stream {
 	int shadow_lock;
 	u32 shadow_seq;
 	struct drm_rect damage_log[FL2000_DAMAGE_LOG];
-	u32 *line_buf;
+	struct drm_rect update;
+	u8 *line_buf;
 };
 '''
 
@@ -211,13 +221,14 @@ static int test_compress(u32 w, u32 h, u32 bpp, bool wc)
 	u32 sx = rndn(40), sy = rndn(9), fb_w = w + sx + rndn(40), fb_h = h + sy + rndn(9);
 	u32 cpp = bpp == 2 ? 2 : 4, pitch = (fb_w + rndn(20)) * cpp;
 	size_t fb_size = (size_t)pitch * fb_h + 16, sz = frame_size(w, h, bpp);
-	u8 *fb = malloc(fb_size);
+	u8 *fb_mem = malloc(fb_size + 16), *fb = fb_mem + (wc ? rndn(2) * 4 : 0);
 	u32 *frame = malloc((size_t)w * h * 4);
 	struct fl2000_stream st = { .width = w, .height = h, .bytes_pix = bpp, .buf_size = sz };
 	struct iosys_map map = { .vaddr = fb, .is_iomem = wc };
 	struct drm_rect src = { sx, sy, sx + w, sy + h };
 	struct drm_rect clip = { rndn(fb_w), rndn(fb_h), 0, 0 };
-	u32 line_buf[4096];
+	/* As in the driver: up to 16 bytes more on either side of a line */
+	_Alignas(16) u8 line_buf[4096 * 4 + 32];
 	u8 *want;
 	int d;
 
@@ -259,7 +270,7 @@ static int test_compress(u32 w, u32 h, u32 bpp, bool wc)
 	if (d >= 0)
 		return fail("compress", w, h, bpp, d);
 
-	free(st.shadow); free(want); free(frame); free(fb);
+	free(st.shadow); free(want); free(frame); free(fb_mem);
 	return 0;
 }
 

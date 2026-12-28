@@ -8,12 +8,26 @@
 #include <linux/math64.h>
 
 #include <drm/clients/drm_client_setup.h>
+#include <drm/drm_atomic.h>
+#include <drm/drm_atomic_helper.h>
+#include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
 #include <drm/drm_connector.h>
+#include <drm/drm_crtc.h>
+#include <drm/drm_crtc_helper.h>
+#include <drm/drm_damage_helper.h>
+#include <drm/drm_drv.h>
 #include <drm/drm_fbdev_shmem.h>
+#include <drm/drm_fourcc.h>
+#include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
+#include <drm/drm_gem_framebuffer_helper.h>
+#include <drm/drm_gem_shmem_helper.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper.h>
+#include <drm/drm_modeset_helper_vtables.h>
+#include <drm/drm_plane.h>
+#include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 
 #include "fl2000.h"
@@ -190,7 +204,7 @@ static const struct drm_mode_config_funcs fl2000_mode_config_funcs = {
 };
 
 /* Integer division compute of ppm error */
-static u64 fl2000_pll_ppm_err(u64 clock_mil, u32 vco_clk, u32 divisor)
+static u64 fl2000_pll_ppm_err(u64 clock_mil, u32 clock_hz, u32 vco_clk, u32 divisor)
 {
 	u64 pll_clk_mil = div_u64((u64)vco_clk * FL2000_PLL_PRECISION, divisor);
 	u64 pll_clk_err;
@@ -201,27 +215,38 @@ static u64 fl2000_pll_ppm_err(u64 clock_mil, u32 vco_clk, u32 divisor)
 	else
 		pll_clk_err = clock_mil - pll_clk_mil;
 
-	return div64_u64(pll_clk_err, div_u64(clock_mil, FL2000_PLL_PRECISION));
+	return div64_u64(pll_clk_err, clock_hz);
 }
 
-static inline u32 fl2000_pll_get_divisor(u64 clock_mil, u32 vco_clk, u64 *min_ppm_err)
+/* The divisors the PLL has: 2, 4, and 6 to 128 */
+static bool fl2000_pll_divisor_valid(u32 divisor)
 {
-	static const u32 divisor_arr[] = {
-		2,   4,	  6,   7,   8,	 9,   10,  11,	12,  13,  14,  15,  16,	 17,  18,  19,
-		20,  21,  22,  23,  24,	 25,  26,  27,	28,  29,  30,  31,  32,	 33,  34,  35,
-		36,  37,  38,  39,  40,	 41,  42,  43,	44,  45,  46,  47,  48,	 49,  50,  51,
-		52,  53,  54,  55,  56,	 57,  58,  59,	60,  61,  62,  63,  64,	 65,  66,  67,
-		68,  69,  70,  71,  72,	 73,  74,  75,	76,  77,  78,  79,  80,	 81,  82,  83,
-		84,  85,  86,  87,  88,	 89,  90,  91,	92,  93,  94,  95,  96,	 97,  98,  99,
-		100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-		116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128
-	};
+	return divisor == 2 || divisor == 4 || (divisor >= 6 && divisor <= 128);
+}
+
+/*
+ * The error only grows away from vco_clk / clock: the best divisor is the nearest valid one below
+ * or above it.
+ */
+static u32 fl2000_pll_get_divisor(u64 clock_mil, u32 clock_hz, u32 vco_clk, u64 *min_ppm_err)
+{
+	u32 ideal = vco_clk / clock_hz;
+	u32 below = ideal, above = ideal + 1;
 	u32 best_divisor = 0;
 
-	for (int i = 0; i < ARRAY_SIZE(divisor_arr); i++) {
-		u32 divisor = divisor_arr[i];
-		u64 ppm_err = fl2000_pll_ppm_err(clock_mil, vco_clk, divisor);
+	while (below >= 2 && !fl2000_pll_divisor_valid(below))
+		below--;
+	while (above <= 128 && !fl2000_pll_divisor_valid(above))
+		above++;
 
+	for (int i = 0; i < 2; i++) {
+		u32 divisor = i ? above : below;
+		u64 ppm_err;
+
+		if (!fl2000_pll_divisor_valid(divisor))
+			continue;
+
+		ppm_err = fl2000_pll_ppm_err(clock_mil, clock_hz, vco_clk, divisor);
 		if (ppm_err < *min_ppm_err) {
 			*min_ppm_err = ppm_err;
 			best_divisor = divisor;
@@ -236,7 +261,11 @@ static u64 fl2000_pll_calc(u64 clock_mil, struct fl2000_pll *pll, u32 *clock_cal
 {
 	static const u32 prescaler_max = 2;
 	static const u32 multiplier_max = 128;
+	u32 clock_hz = div_u64(clock_mil, FL2000_PLL_PRECISION);
 	u64 min_ppm_err = (u64)(-1);
+
+	if (!clock_hz)
+		return min_ppm_err;
 
 	for (u32 prescaler = 1; prescaler <= prescaler_max; prescaler++)
 		for (u32 multiplier = 1; multiplier <= multiplier_max; multiplier++) {
@@ -247,7 +276,8 @@ static u64 fl2000_pll_calc(u64 clock_mil, struct fl2000_pll *pll, u32 *clock_cal
 			if (vco_clk < FL2000_VCOCLOCK_MIN || vco_clk > FL2000_VCOCLOCK_MAX)
 				continue;
 
-			divisor = fl2000_pll_get_divisor(clock_mil, vco_clk, &min_ppm_err);
+			divisor = fl2000_pll_get_divisor(clock_mil, clock_hz, vco_clk,
+							 &min_ppm_err);
 			if (divisor == 0)
 				continue;
 
@@ -263,6 +293,10 @@ static u64 fl2000_pll_calc(u64 clock_mil, struct fl2000_pll *pll, u32 *clock_cal
 			else
 				pll->function = 3;
 			*clock_calculated = vco_clk / divisor;
+
+			/* Nothing beats an exact match */
+			if (!min_ppm_err)
+				return 0;
 		}
 
 	return min_ppm_err;
@@ -289,6 +323,16 @@ static enum drm_mode_status fl2000_mode_check(const struct drm_display_mode *mod
 
 	if (mode->clock > FL2000_MAX_PIXCLOCK / 1000)
 		return MODE_CLOCK_HIGH;
+
+	/* The sync fields are narrower than the others (see fl2000_set_timings()) */
+	if (mode->hsync_end - mode->hsync_start > FIELD_MAX(FL2000_VGA_HSYNC2_HSYNC_WIDTH))
+		return MODE_HSYNC_WIDE;
+
+	if (mode->vsync_end - mode->vsync_start > FIELD_MAX(FL2000_VGA_VSYNC2_VSYNC_WIDTH))
+		return MODE_VSYNC_WIDE;
+
+	if (mode->vtotal - mode->vsync_start + 1 > FIELD_MAX(FL2000_VGA_VSYNC2_START_LATENCY))
+		return MODE_BAD_VVALUE;
 
 	/* To keep precision use clock multiplied by 10^6 */
 	if (fl2000_pll_calc((u64)mode->clock * 1000 * FL2000_PLL_PRECISION, pll, clock) >= max_ppm)
@@ -354,7 +398,8 @@ static int fl2000_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_
 	if (ret)
 		return ret;
 
-	if (new_plane_state->visible &&
+	/* Even off screen: the whole frame is streamed whenever the CRTC is on */
+	if (new_plane_state->fb && new_crtc_state && new_crtc_state->enable &&
 	    !fl2000_link_fits(to_fl2000_device(plane->dev)->usb_dev->speed,
 			      &new_crtc_state->adjusted_mode,
 			      fl2000_fb_bytes_pix(new_plane_state->fb)))
@@ -368,7 +413,8 @@ static int fl2000_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_
  * which is the one persistent copy every outgoing buffer is built from. One by
  * one rather than their bounding box: damage in two opposite corners would cost
  * a whole frame, and a compositor copying into a rotation of buffers (Mutter
- * 51.1) only keeps the damage current.
+ * 51.1) only keeps the damage current. The send path sees all of a commit's
+ * damage or none of it.
  */
 static void fl2000_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
 {
@@ -393,12 +439,14 @@ static void fl2000_plane_atomic_update(struct drm_plane *plane, struct drm_atomi
 		start = ktime_get();
 		drm_rect_fp_to_int(&src, &plane_state->src);
 		drm_atomic_helper_damage_iter_init(&iter, old_plane_state, plane_state);
+		fl2000_stream_begin_update(fdev->stream);
 		drm_atomic_for_each_plane_damage(&iter, &damage) {
 			fl2000_stream_compress(fdev->stream, &shadow_plane_state->data[0],
 					       drm_gem_is_imported(fb->obj[0]), fb->pitches[0],
 					       &src, &damage);
 			damage_px += drm_rect_width(&damage) * drm_rect_height(&damage);
 		}
+		fl2000_stream_end_update(fdev->stream);
 		if (damage_px)
 			fl2000_stream_note_render(fdev->stream,
 						  (unsigned int)ktime_us_delta(ktime_get(), start),
@@ -679,6 +727,12 @@ void fl2000_drm_destroy(struct fl2000_device *fdev)
 	drm_dev_unplug(drm);
 	drm_atomic_helper_shutdown(drm);
 
+	/* Unplugged while asleep: the state saved at suspend holds a reference to the device */
+	if (drm->mode_config.suspend_state) {
+		drm_atomic_commit_put(drm->mode_config.suspend_state);
+		drm->mode_config.suspend_state = NULL;
+	}
+
 	/* Already stopped, unless it was left running by a shutdown that failed */
 	fl2000_stream_disable(fdev->stream);
 
@@ -706,8 +760,24 @@ int fl2000_drm_suspend(struct fl2000_device *fdev)
 	ret = drm_mode_config_helper_suspend(&fdev->drm);
 	if (ret) {
 		drm_err(&fdev->drm, "Cannot save the display state (%d)\n", ret);
+		/* The helper polls again, as if the sleep were called off: it is not */
+		drm_kms_helper_poll_disable(&fdev->drm);
 		fl2000_stream_disable(fdev->stream);
 	}
+
+	return ret;
+}
+
+/* The outputs are on, but the chips lost the mode: set it again */
+static int fl2000_drm_reset_crtc(struct fl2000_device *fdev)
+{
+	struct drm_device *drm = &fdev->drm;
+	struct drm_modeset_acquire_ctx ctx;
+	int ret;
+
+	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, ret);
+	ret = drm_atomic_helper_reset_crtc(&fdev->crtc, &ctx);
+	DRM_MODESET_LOCK_ALL_END(drm, ctx, ret);
 
 	return ret;
 }
@@ -724,26 +794,38 @@ int fl2000_drm_suspend(struct fl2000_device *fdev)
 int fl2000_drm_resume(struct fl2000_device *fdev)
 {
 	struct regmap *regmap = fdev->regmap;
-	int ret = 0;
+	int ret, err;
 
 	/* First, as the IT66121 is reached through the FL2000 I2C engine */
 	fl2000_regmap_drop_cache(regmap);
 
-	it66121_resume(fdev->bridge);
+	ret = it66121_resume(fdev->bridge);
+	if (ret)
+		drm_err(&fdev->drm, "Cannot set the HDMI transmitter up after sleep (%d)\n", ret);
 
 	/* The same order as in fl2000_drm_create() */
-	ret = fl2000_chip_setup(fdev);
-	if (ret) {
-		drm_err(&fdev->drm, "Cannot set the chip up after sleep (%d)\n", ret);
-		return ret;
+	err = fl2000_chip_setup(fdev);
+	if (err) {
+		drm_err(&fdev->drm, "Cannot set the chip up after sleep (%d)\n", err);
+		ret = ret ?: err;
 	}
 
-	/* There is nothing to restore if saving the state failed */
+	/*
+	 * Whatever failed above: the state saved at suspend is restored, and released with it, and
+	 * the interrupts start again, or the next suspend would find both as they are now.
+	 */
 	if (fdev->drm.mode_config.suspend_state) {
-		ret = drm_mode_config_helper_resume(&fdev->drm);
-		if (ret)
-			drm_err(&fdev->drm, "Cannot restore the display after sleep (%d)\n", ret);
+		err = drm_mode_config_helper_resume(&fdev->drm);
+		if (err)
+			drm_err(&fdev->drm, "Cannot restore the display after sleep (%d)\n", err);
+	} else {
+		/* Saving it failed (see fl2000_drm_suspend()) */
+		drm_kms_helper_poll_enable(&fdev->drm);
+		err = fl2000_drm_reset_crtc(fdev);
+		if (err)
+			drm_err(&fdev->drm, "Cannot set the mode again after sleep (%d)\n", err);
 	}
+	ret = ret ?: err;
 
 	/* Without interrupts the connectors are still polled */
 	fl2000_intr_start(fdev->intr);
@@ -913,26 +995,35 @@ struct fl2000_device *fl2000_drm_create(struct usb_interface *interface, struct 
 	drm_connector_list_iter_end(&conn_iter);
 	mutex_unlock(&drm->mode_config.mutex);
 
+	/*
+	 * Polls both connectors: events can be missed, and HDMI has no hot plug of its own. Before
+	 * registering, as a connector probe from userspace may enable it too.
+	 */
+	drm_kms_helper_poll_init(drm);
+
 	ret = drm_dev_register(drm, 0);
 	if (ret) {
 		drm_err(drm, "Cannot register DRM device (%d)\n", ret);
-		goto err_destroy_intr;
+		goto err_poll_fini;
 	}
 
 	/* Without interrupts the connectors are still polled */
 	fl2000_intr_start(fdev->intr);
 
-	/* Polls both connectors: events can be missed, and HDMI has no hot plug of its own */
-	drm_kms_helper_poll_init(drm);
-
 	/*
 	 * fbdev emulation, so the console can use the display. Last, because it
-	 * may set a mode right away and the reset above would undo it.
+	 * may set a mode right away and the reset above would undo it. RGB565 on
+	 * high speed, where XRGB8888 does not fit even at 640x480.
 	 */
-	drm_client_setup(drm, NULL);
+	if (usb_dev->speed == USB_SPEED_HIGH)
+		drm_client_setup_with_fourcc(drm, DRM_FORMAT_RGB565);
+	else
+		drm_client_setup(drm, NULL);
 
 	return fdev;
 
+err_poll_fini:
+	drm_kms_helper_poll_fini(drm);
 err_destroy_intr:
 	fl2000_intr_destroy(fdev->intr);
 

@@ -342,6 +342,8 @@ What it undid, and why that was there, as it may come back as a question:
 - **10-bit formats.** See the bug history: without them Mutter 51 goes down a copy path
   that leaks (issue #5101) and the desktop stalled after ~30 min. They are not native,
   so they do not belong by his rule. **To be measured**: docs/pending/pruebas-v2.md.
+  Settled on 28 Dec 2026: Mutter 51.2 fixes the leak, GTT stayed at 75-85 MB with the
+  upstream driver, and the out-of-tree patch that gave the formats back was removed.
 - **Automatic RGB565.** The stream used to choose it when RGB888 did not fit. Now the
   framebuffer says, and with XRGB8888 such a mode fails in the plane check.
 
@@ -452,6 +454,40 @@ the reset test now checks that the device comes back and shows frames. The suite
 suspend helper fail through a reset is gone, and system sleep cannot be tested in the VM, as the
 emulator is a user process frozen before the devices suspend. On the adapter: to do before v3
 (a USB reset with GNOME running, system sleep, a cold boot).
+
+## Review of v3 by Sashiko, Jie Feng and Markus Elfring (December 2026)
+
+v3 went out on 7 December at 03:28 UTC. Sashiko answered with 42 findings over the four
+patches; Jie Feng replied to patches 1 and 2 (includes, the regmap, EDID extensions, and reusing
+ite-it66121 once the bridge hotplug series lands), and Markus Elfring suggested `scoped_guard()` in
+the URB completion. Everything was fixed on branch `fix/sashiko-v3` (commits e9eb11c, a77f70e,
+571308c, whose messages list each change) except reusing ite-it66121, which stays question 1 of
+the cover letter: it needs a device tree, a reset GPIO and its own DDC path, and the hotplug series
+is not merged (decided 28 Dec; the reply to Jie says so).
+
+Findings worth remembering:
+
+- **848x480 on VGA was our bug, not the monitor.** DMT 848x480 has an 8-line vsync and the
+  vsync width field has 3 bits: it was programmed as 0. `fl2000_mode_check()` now rejects modes
+  whose sync widths or vertical start latency do not fit their fields.
+- **An EDID block above 1 made the core drop the whole EDID.** The engine cannot write the E-DDC
+  segment pointer (0x30), so blocks 2 and up now read as zeros and blocks 0 and 1 survive.
+- **`regmap_init_i2c()` adds a devres on the I2C client**, which no driver binds. The IT66121
+  regmap is now bus-less (`devm_regmap_init()` with SMBus byte reads and writes) and lives on the
+  USB interface, with its fields, the mutex and the bridge.
+- **The IT66121 clear bits share a dword with the bank select**, which every bank switch writes
+  back: they go back to 0 after each acknowledge, and every interrupt source but HPD is masked.
+- **The PLL search** did ~78,750 64-bit divisions per mode. It now tries the two valid divisors
+  around the ideal one; a C simulation over every clock from 1 to 500 MHz (1 kHz steps) gave the
+  same error and the same settings for all 499,001.
+- **Host controllers without scatter-gather** (dwc2) are refused at probe, and the segments are
+  capped to `dma_max_mapping_size()` of the controller.
+
+Tested on 28 Dec 2026: the VM suite, 107 checks under KASAN, lockdep and kmemleak on 7.4-rc1, all
+passing with nothing logged (`docs/logs/2026-12-28_vm-test-v4.log`); on the adapter, kernel
+7.3.11 and Mutter 51.2 with the upstream driver and no out-of-tree patch: VGA, HDMI, both at once
+(the same picture, as the FL2000 has one CRTC), system sleep and a USB reset
+(`docs/logs/2026-12-28_field-test-v4-11_05.log`).
 
 ## Decoding the driver's DDC messages
 

@@ -14,22 +14,8 @@
 #include <linux/types.h>
 #include <linux/usb.h>
 
-#include <drm/drm_atomic_helper.h>
-#include <drm/drm_bridge.h>
-#include <drm/drm_crtc.h>
-#include <drm/drm_damage_helper.h>
-#include <drm/drm_device.h>
-#include <drm/drm_drv.h>
-#include <drm/drm_fourcc.h>
-#include <drm/drm_framebuffer.h>
-#include <drm/drm_gem_framebuffer_helper.h>
-#include <drm/drm_gem_shmem_helper.h>
-#include <drm/drm_print.h>
-#include <drm/drm_probe_helper.h>
-#include <drm/drm_crtc_helper.h>
-#include <drm/drm_plane.h>
+#include <drm/drm_connector.h>
 #include <drm/drm_encoder.h>
-#include <drm/drm_modeset_helper_vtables.h>
 
 #include "fl2000_registers.h"
 
@@ -91,6 +77,8 @@ int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
 			   unsigned int height, u32 bytes_pix);
 struct drm_rect;
 struct iosys_map;
+void fl2000_stream_begin_update(struct fl2000_stream *stream);
+void fl2000_stream_end_update(struct fl2000_stream *stream);
 void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
 			    bool imported, unsigned int pitch,
 			    const struct drm_rect *src, const struct drm_rect *clip);

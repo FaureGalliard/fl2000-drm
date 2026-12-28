@@ -17,19 +17,19 @@ adds a MAINTAINERS entry, and I have the hardware to test on.
   3. frame streaming over bulk URBs
   4. the KMS pipeline, with HDMI and the analog VGA output
 
-Thomas, v2 and v3 apply everything from your review of v1 (no cursor
+Thomas, v2 to v4 apply everything from your review of v1 (no cursor
 plane, no vblank timer, no EDID cache, XRGB8888 and RGB565 only); I
 would be grateful for another look at patch 4.
 
 One open question: the series has its own small IT66121 bridge instead
 of reusing ite-it66121.c, which needs a device tree (CONFIG_OF,
-of_graph) and a reset GPIO that a USB adapter on a PC does not have. Is a private bridge
-acceptable here, or would you rather see ite-it66121 converted to
-fwnode?
+of_graph) and a reset GPIO that a USB adapter on a PC does not have.
+Is a private bridge acceptable here, or would you rather see
+ite-it66121 converted to fwnode?
 
 Tested on x86_64 (amdgpu, GNOME Wayland) with a UGREEN HDMI+VGA
 adapter: 1920x1080 on HDMI, 1366x768 on VGA, hot plug, system sleep and
-USB resets, on Linux 7.3.5. Unplug, unbind and module removal also ran
+USB resets, on Linux 7.3.11. Unplug, unbind and module removal also ran
 under KASAN and lockdep against an emulated device. Each patch builds
 with W=1 on drm-misc-next; sparse and checkpatch --strict are clean.
 

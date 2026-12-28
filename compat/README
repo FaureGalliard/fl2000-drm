@@ -48,8 +48,8 @@ Regenerate one from a change made in the driver directory with
 (then restore the driver with git checkout), keeping its description above
 the diff.
 
-  0001-accept-the-10-bit-formats-mutter-renders-in.patch
-      XRGB2101010 and ARGB2101010, converted to RGB888. Mutter 51.1 renders
-      in them and leaks GPU memory through its copy path when an output
-      cannot take them (Mutter issue #5101). Goes once a Mutter release has
-      the fix.
+  None at present. 0001-accept-the-10-bit-formats-mutter-renders-in.patch gave
+  back XRGB2101010 and ARGB2101010 for Mutter 51.1, which leaked GPU memory
+  through its copy path when an output could not take them (Mutter issue
+  #5101). It went on 28 Dec 2026: Mutter 51.2 has the fix, and GNOME on the
+  upstream driver kept GTT flat (docs/logs/2026-12-28_field-test-v4-11_05.log).
